@@ -1,0 +1,1 @@
+"""MCP host / agent package."""

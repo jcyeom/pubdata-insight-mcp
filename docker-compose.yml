@@ -1,0 +1,24 @@
+# Runs the pubdata-mcp web app. Ollama is assumed to run on the host machine.
+#
+# Uses host networking so the container can reach a host Ollama that binds
+# 127.0.0.1 (the default) — the app talks to http://localhost:11434 directly and
+# serves the UI on the host's port 8000. This targets Linux.
+#
+# On Docker Desktop (mac/Windows) host networking differs: instead drop
+# `network_mode: host`, add `ports: ["8000:8000"]`, and set
+# PUBDATA_OLLAMA_HOST=http://host.docker.internal:11434 (works because Desktop's
+# Ollama/gateway is reachable there).
+services:
+  web:
+    build: .
+    network_mode: host
+    environment:
+      PUBDATA_OLLAMA_HOST: http://localhost:11434
+      PUBDATA_OLLAMA_MODEL: qwen2.5:7b
+      PUBDATA_DUCKDB_PATH: /data/pubdata.duckdb
+      # PUBDATA_DATA_GO_KR_KEY: ${PUBDATA_DATA_GO_KR_KEY:-}
+    volumes:
+      - pubdata-data:/data
+
+volumes:
+  pubdata-data:
