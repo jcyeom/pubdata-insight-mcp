@@ -67,6 +67,11 @@ def load_rows(dataset: Dataset, rows: list[dict]) -> int:
 
 
 def list_tables() -> list[str]:
+    # A read-only open fails if the file was never created (e.g. web server started
+    # before any ingest). Treat a missing mart as simply having no tables so the
+    # catalog endpoints degrade to "nothing loaded" instead of 500-ing.
+    if not settings.duckdb_path.exists():
+        return []
     with connect(read_only=True) as conn:
         rows = conn.execute("SHOW TABLES").fetchall()
     return [r[0] for r in rows]

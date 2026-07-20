@@ -9,5 +9,7 @@ data/
 dist/
 build/
 *.egg-info/
+node_modules/
+frontend/dist/
 .omc/
 .claude/

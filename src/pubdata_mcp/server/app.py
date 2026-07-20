@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from mcp.server.fastmcp import FastMCP
 
+from .. import catalog
 from ..config import settings
-from ..ingest import CONNECTORS
 from ..store import duckdb_store
 from .safe_sql import UnsafeSQLError, sanitize
 
@@ -22,32 +22,13 @@ mcp = FastMCP("pubdata-mcp")
 @mcp.tool()
 def list_datasets() -> list[dict]:
     """List datasets available in the mart with their title and description."""
-    tables = set(duckdb_store.list_tables())
-    out = []
-    for name, connector in CONNECTORS.items():
-        ds = connector.dataset
-        out.append(
-            {
-                "name": ds.name,
-                "title": ds.title,
-                "description": ds.description,
-                "loaded": ds.name in tables,
-            }
-        )
-    return out
+    return catalog.list_datasets()
 
 
 @mcp.tool()
 def describe_schema(table: str) -> dict:
     """Return column names and types for a table so the agent can write SQL."""
-    if table not in duckdb_store.list_tables():
-        return {"error": f"table '{table}' not found. Call list_datasets first."}
-    connector = CONNECTORS.get(table)
-    col_docs = connector.dataset.columns if connector else {}
-    schema = duckdb_store.table_schema(table)
-    for col in schema:
-        col["description"] = col_docs.get(col["name"], "")
-    return {"table": table, "columns": schema}
+    return catalog.describe_schema(table)
 
 
 @mcp.tool()
@@ -135,17 +116,9 @@ def correlate(table_a: str, col_a: str, table_b: str, col_b: str) -> dict:
 
 
 @mcp.resource("pubdata://catalog")
-def catalog() -> str:
+def catalog_resource() -> str:
     """Human-readable catalog of datasets, exposed as an MCP resource."""
-    lines = ["# pubdata catalog", ""]
-    for connector in CONNECTORS.values():
-        ds = connector.dataset
-        lines.append(f"## {ds.name} — {ds.title}")
-        lines.append(ds.description)
-        for col, desc in ds.columns.items():
-            lines.append(f"- {col}: {desc}")
-        lines.append("")
-    return "\n".join(lines)
+    return catalog.catalog_text()
 
 
 def main() -> None:

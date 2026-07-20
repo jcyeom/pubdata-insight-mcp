@@ -45,7 +45,9 @@ def _seed_if_empty() -> None:
 
 def _score(case: dict, result: dict) -> dict:
     answer_norm = _norm(result.get("answer", ""))
-    called = {t["tool"] for t in result.get("trace", [])}
+    # Preserve call order (and drop duplicates) so the eval report's tools column
+    # reflects the actual trajectory rather than an arbitrary set ordering.
+    called = list(dict.fromkeys(t["tool"] for t in result.get("trace", [])))
 
     missing_values = [v for v in case.get("expect_values", []) if _norm(v) not in answer_norm]
     missing_tools = [t for t in case.get("expect_tools", []) if t not in called]
@@ -59,7 +61,7 @@ def _score(case: dict, result: dict) -> dict:
         "missing_values": missing_values,
         "missing_tools": missing_tools,
         "had_error": had_error,
-        "tools_called": list(called),
+        "tools_called": called,
         "elapsed_ms": result.get("elapsed_ms"),
         "answer": result.get("answer", ""),
     }

@@ -1,5 +1,15 @@
 # pubdata-mcp web app image. Ollama is expected to run on the host (or another
 # container); this image ships the ingest pipeline, MCP server, and web UI.
+
+# --- Stage 1: build the React SPA -----------------------------------------
+FROM node:20-slim AS frontend
+WORKDIR /build/frontend
+COPY frontend/package.json frontend/package-lock.json* ./
+RUN npm ci || npm install
+COPY frontend/ ./
+RUN npm run build            # -> /build/frontend/dist
+
+# --- Stage 2: python app ---------------------------------------------------
 FROM python:3.11-slim
 
 # uv for fast, reproducible installs.
@@ -11,6 +21,9 @@ WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 RUN uv sync --frozen --no-dev
+
+# Built SPA — config.py resolves frontend_dist to /app/frontend/dist (REPO_ROOT=/app).
+COPY --from=frontend /build/frontend/dist ./frontend/dist
 
 ENV PUBDATA_DUCKDB_PATH=/data/pubdata.duckdb \
     PUBDATA_OLLAMA_HOST=http://host.docker.internal:11434 \

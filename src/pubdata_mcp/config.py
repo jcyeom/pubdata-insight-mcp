@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     # DuckDB file location.
     duckdb_path: Path = DATA_DIR / "pubdata.duckdb"
 
+    # Built React SPA (Vite `dist/`). Served by the web app when present; the repo
+    # root maps to /app inside the Docker image, so this resolves there too.
+    frontend_dist: Path = REPO_ROOT / "frontend" / "dist"
+
     # Ollama host + model used by the agent host. The model MUST support tool calling
     # (qwen2.5 / llama3.1 / mistral). Note: gemma3 and the original llama3 do NOT.
     ollama_host: str = "http://localhost:11434"

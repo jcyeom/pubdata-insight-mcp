@@ -1,16 +1,25 @@
 """FastAPI web UI + JSON API for the pubdata MCP agent.
 
-Endpoints:
-  GET  /            single-page UI (question box + answer + tool trace)
-  POST /api/ask     {question} -> agent result (answer, trace, timings)
-  GET  /api/health  liveness + configured model
+Serves the built React SPA (frontend/dist) and a JSON API:
+  POST /api/ask                     {question} -> agent result (answer, trace, timings)
+  GET  /api/health                  liveness + configured model
+  GET  /api/traces?limit            recent agent runs (observability log)
+  GET  /api/datasets                dataset catalog (name/title/description/loaded)
+  GET  /api/datasets/{table}/schema column names/types/descriptions for a table
+  GET  /api/catalog                 human-readable catalog text
+  GET  /api/eval                    latest eval report (data/eval_report.json)
+  GET  /                            SPA index (or a build hint when dist is absent)
 """
 from __future__ import annotations
 
+import json
+
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from .. import catalog
 from ..config import settings
 from ..host.agent import run as run_agent
 from ..observability import read_recent
@@ -38,90 +47,72 @@ async def traces(limit: int = 20) -> dict:
     return {"runs": read_recent(limit)}
 
 
-@app.get("/", response_class=HTMLResponse)
-async def index() -> str:
-    return INDEX_HTML
+@app.get("/api/datasets")
+async def datasets() -> list[dict]:
+    """Dataset catalog: name, title, description, and whether it is loaded."""
+    return catalog.list_datasets()
 
 
-INDEX_HTML = """<!doctype html>
-<html lang="ko">
-<head>
-<meta charset="utf-8"/>
+@app.get("/api/datasets/{table}/schema")
+async def dataset_schema(table: str) -> dict:
+    """Column names, types, and descriptions for a table."""
+    return catalog.describe_schema(table)
+
+
+@app.get("/api/catalog")
+async def catalog_text() -> dict:
+    """Human-readable catalog of all datasets."""
+    return {"text": catalog.catalog_text()}
+
+
+@app.get("/api/eval")
+async def eval_report() -> dict:
+    """Latest eval report written by `pubdata-eval` (data/eval_report.json).
+
+    Returns ``{"available": false}`` when the report is missing or unreadable so
+    the UI can prompt the user to run the eval first.
+    """
+    path = settings.duckdb_path.parent / "eval_report.json"
+    if not path.exists():
+        return {"available": False}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return {"available": False}
+    # Guard against a valid-but-non-object report (e.g. a bare list/number) so the
+    # spread below can't raise, and drop any stray "available" key from the file.
+    if not isinstance(data, dict):
+        return {"available": False}
+    data.pop("available", None)
+    return {"available": True, **data}
+
+
+# --- Static SPA serving ---------------------------------------------------
+# Mount the built Vite bundle LAST so /api/* routes take precedence. When the
+# bundle hasn't been built yet (dev: backend running alone), serve a hint page.
+_dist = settings.frontend_dist
+if (_dist / "index.html").exists():
+    app.mount("/", StaticFiles(directory=str(_dist), html=True), name="spa")
+else:
+    _HINT_HTML = """<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>pubdata-mcp</title>
-<style>
-  :root { color-scheme: light dark; }
-  body { font-family: system-ui, sans-serif; max-width: 820px; margin: 2rem auto; padding: 0 1rem;
-         line-height: 1.5; }
-  h1 { font-size: 1.3rem; }
-  .sub { color: #888; font-size: .85rem; margin-top: -.4rem; }
-  form { display: flex; gap: .5rem; margin: 1rem 0; }
-  input { flex: 1; padding: .6rem .8rem; font-size: 1rem; border: 1px solid #999; border-radius: 8px; }
-  button { padding: .6rem 1rem; font-size: 1rem; border: 0; border-radius: 8px; cursor: pointer;
-           background: #2563eb; color: #fff; }
-  button:disabled { opacity: .5; cursor: default; }
-  .examples { font-size: .85rem; }
-  .examples a { cursor: pointer; color: #2563eb; margin-right: .8rem; }
-  .answer { padding: 1rem; border-radius: 8px; background: rgba(37,99,235,.08); white-space: pre-wrap;
-            margin: 1rem 0; }
-  .meta { font-size: .8rem; color: #888; margin: .3rem 0 1rem; }
-  .trace { border: 1px solid #ccc4; border-radius: 8px; overflow: hidden; }
-  .call { border-top: 1px solid #ccc4; padding: .6rem .8rem; font-size: .85rem; }
-  .call:first-child { border-top: 0; }
-  .call .name { font-weight: 600; }
-  .call.err .name { color: #dc2626; }
-  .call pre { margin: .3rem 0 0; white-space: pre-wrap; word-break: break-word; color: #666; }
-  .badge { float: right; color: #888; font-weight: 400; }
-</style>
-</head>
-<body>
-  <h1>pubdata-mcp</h1>
-  <p class="sub">공공데이터 인사이트 에이전트 — DuckDB 데이터마트를 MCP 툴로 질의합니다.</p>
-  <form id="f">
-    <input id="q" placeholder="예: 강남구와 마포구 아파트 평균 거래가를 비교해줘" autocomplete="off"/>
-    <button id="go" type="submit">질문</button>
-  </form>
-  <div class="examples">
-    <a onclick="ex(this)">강남구와 마포구 아파트 평균 거래가를 비교해줘</a>
-    <a onclick="ex(this)">풍속과 미세먼지(PM10) 사이에 상관관계가 있어?</a>
-  </div>
-  <div id="out"></div>
-<script>
-const $ = s => document.querySelector(s);
-function ex(a){ $("#q").value = a.textContent; $("#q").focus(); }
-function esc(s){ return String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+<style>body{font-family:system-ui,sans-serif;max-width:640px;margin:3rem auto;padding:0 1rem;
+line-height:1.6;color-scheme:light dark}code{background:#8883;padding:.1rem .35rem;border-radius:4px}</style>
+</head><body>
+<h1>pubdata-mcp</h1>
+<p>프론트엔드 번들이 아직 빌드되지 않았습니다. API는 <code>/api/*</code>에서 동작합니다.</p>
+<p>UI를 보려면 둘 중 하나:</p>
+<ul>
+<li>개발: <code>cd frontend &amp;&amp; npm install &amp;&amp; npm run dev</code> → <a href="http://localhost:5173">http://localhost:5173</a></li>
+<li>빌드: <code>cd frontend &amp;&amp; npm run build</code> 후 이 서버를 재시작</li>
+</ul>
+</body></html>"""
 
-$("#f").addEventListener("submit", async e => {
-  e.preventDefault();
-  const q = $("#q").value.trim();
-  if (!q) return;
-  $("#go").disabled = true;
-  $("#out").innerHTML = '<div class="meta">에이전트 실행 중… (로컬 LLM이라 몇 초 걸릴 수 있어요)</div>';
-  try {
-    const r = await fetch("/api/ask", {
-      method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({question: q})
-    });
-    const d = await r.json();
-    const calls = (d.trace || []).map(t => `
-      <div class="call ${t.error ? 'err' : ''}">
-        <span class="name">${esc(t.tool)}</span>
-        <span class="badge">${t.elapsed_ms}ms</span>
-        <pre>args: ${esc(JSON.stringify(t.args))}\n${esc(t.result_preview)}</pre>
-      </div>`).join("");
-    $("#out").innerHTML = `
-      <div class="answer">${esc(d.answer || "(빈 응답)")}</div>
-      <div class="meta">model: ${esc(d.model)} · ${d.steps} tool calls · ${d.elapsed_ms}ms</div>
-      <div class="trace">${calls || '<div class="call">no tool calls</div>'}</div>`;
-  } catch (err) {
-    $("#out").innerHTML = `<div class="answer">오류: ${esc(err)}</div>`;
-  } finally {
-    $("#go").disabled = false;
-  }
-});
-</script>
-</body>
-</html>"""
+    @app.get("/", response_class=HTMLResponse)
+    async def index() -> str:
+        return _HINT_HTML
 
 
 def main() -> None:

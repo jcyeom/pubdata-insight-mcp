@@ -1,0 +1,285 @@
+:root {
+  color-scheme: light dark;
+  --accent: #2563eb;
+  --muted: #888;
+  --border: #ccc4;
+  --err: #dc2626;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+.app {
+  max-width: 860px;
+  margin: 2rem auto;
+  padding: 0 1rem;
+}
+
+header h1 {
+  font-size: 1.3rem;
+  margin: 0 0 0.2rem;
+}
+
+.sub {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin: 0 0 1rem;
+}
+
+/* Tabs */
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 1.25rem;
+}
+
+.tab {
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 0.55rem 0.9rem;
+  font-size: 0.95rem;
+  cursor: pointer;
+  color: inherit;
+  opacity: 0.7;
+}
+
+.tab.active {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+  opacity: 1;
+  font-weight: 600;
+}
+
+/* Ask form */
+.ask-form {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+}
+
+.ask-form input {
+  flex: 1;
+  padding: 0.6rem 0.8rem;
+  font-size: 1rem;
+  border: 1px solid #999;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+}
+
+.ask-form button {
+  padding: 0.6rem 1rem;
+  font-size: 1rem;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  background: var(--accent);
+  color: #fff;
+}
+
+.ask-form button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Example chips / catalog toggle */
+.examples,
+.catalog-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.chip {
+  background: rgba(37, 99, 235, 0.08);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.35rem 0.8rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+  color: var(--accent);
+}
+
+.chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Answer + meta */
+.answer {
+  padding: 1rem;
+  border-radius: 8px;
+  background: rgba(37, 99, 235, 0.08);
+  white-space: pre-wrap;
+  margin: 1rem 0;
+}
+
+.answer.error {
+  background: rgba(220, 38, 38, 0.08);
+}
+
+.answer code {
+  background: #8883;
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+}
+
+.meta {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin: 0.3rem 0 1rem;
+}
+
+/* Trace + tables */
+.trace {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.call {
+  border-top: 1px solid var(--border);
+  padding: 0.6rem 0.8rem;
+  font-size: 0.85rem;
+}
+
+.call:first-child {
+  border-top: 0;
+}
+
+.call .name {
+  font-weight: 600;
+}
+
+.call.err .name {
+  color: var(--err);
+}
+
+.call pre {
+  margin: 0.3rem 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #888;
+}
+
+.badge {
+  float: right;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/* Catalog cards */
+.cards {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.8rem 1rem;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  gap: 0.5rem;
+}
+
+.card-title {
+  font-weight: 600;
+}
+
+.card-name {
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-left: 0.5rem;
+}
+
+.card-desc {
+  font-size: 0.85rem;
+  color: #999;
+  margin: 0.4rem 0 0;
+}
+
+.pill {
+  font-size: 0.72rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.pill.on {
+  background: rgba(22, 163, 74, 0.15);
+  color: #16a34a;
+}
+
+.pill.off {
+  background: #8882;
+  color: var(--muted);
+}
+
+.catalog-text {
+  width: 100%;
+  white-space: pre-wrap;
+  font-size: 0.8rem;
+  background: #8881;
+  padding: 0.8rem;
+  border-radius: 8px;
+  overflow-x: auto;
+}
+
+/* Tables (schema + eval) */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.schema {
+  margin-top: 0.6rem;
+  overflow-x: auto;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+th {
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.num {
+  text-align: right;
+}
+
+.mono {
+  font-family: ui-monospace, monospace;
+}
+
+.err-text {
+  color: var(--err);
+}
+
+.eval-table {
+  font-size: 0.85rem;
+}
