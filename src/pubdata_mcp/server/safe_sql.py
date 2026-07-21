@@ -25,6 +25,14 @@ _COMMENT_BLOCK = re.compile(r"/\*.*?\*/", re.DOTALL)
 _WORD = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*")
 _LIMIT = re.compile(r"\blimit\b", re.IGNORECASE)
 
+# DuckDB reaches the local filesystem through table functions rather than keywords,
+# so the FORBIDDEN set above cannot catch them. Match the *call* form only, so a
+# column merely named e.g. read_count stays allowed.
+_FILE_FUNC = re.compile(
+    r"\b(read_[a-z_]*|[a-z_]*_scan|glob|sniff_csv)\s*\(",
+    re.IGNORECASE,
+)
+
 
 class UnsafeSQLError(ValueError):
     """Raised when a query violates the read-only policy."""
@@ -59,6 +67,12 @@ def sanitize(sql: str, max_rows: int) -> str:
     hit = tokens & FORBIDDEN
     if hit:
         raise UnsafeSQLError(f"forbidden keyword(s): {', '.join(sorted(hit))}")
+
+    file_func = _FILE_FUNC.search(body)
+    if file_func:
+        raise UnsafeSQLError(
+            f"file-access function is not allowed: {file_func.group(1)}"
+        )
 
     # Enforce a row cap. If the caller already limited rows, keep the lower value
     # by wrapping; otherwise append our limit.

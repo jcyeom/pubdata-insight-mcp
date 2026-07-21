@@ -11,12 +11,25 @@ from ..ingest.base import Dataset
 
 @contextmanager
 def connect(read_only: bool = False):
+    """Open the mart. Read-only connections also lose filesystem access.
+
+    ``read_only`` alone does not stop DuckDB's table functions (``read_csv``,
+    ``glob``, ...) from reading arbitrary local files, which matters because the
+    query path is driven by an LLM. ``enable_external_access`` closes that at the
+    engine, behind the name check in ``safe_sql.sanitize``.
+    """
     settings.ensure_dirs()
-    conn = duckdb.connect(str(settings.duckdb_path), read_only=read_only)
+    config = {"enable_external_access": False} if read_only else {}
+    conn = duckdb.connect(str(settings.duckdb_path), read_only=read_only, config=config)
     try:
         yield conn
     finally:
         conn.close()
+
+
+def _quote_ident(name: str) -> str:
+    """Quote a SQL identifier, doubling embedded quotes so it cannot be escaped."""
+    return '"' + name.replace('"', '""') + '"'
 
 
 def _duck_type(sample_value) -> str:
@@ -79,7 +92,7 @@ def list_tables() -> list[str]:
 
 def table_schema(table: str) -> list[dict]:
     with connect(read_only=True) as conn:
-        rows = conn.execute(f'PRAGMA table_info("{table}")').fetchall()
+        rows = conn.execute(f"PRAGMA table_info({_quote_ident(table)})").fetchall()
     return [{"name": r[1], "type": r[2]} for r in rows]
 
 

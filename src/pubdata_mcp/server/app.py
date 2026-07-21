@@ -57,6 +57,10 @@ def price_stats(table: str = "apt_trade", group_by: str = "sigungu") -> dict:
     allowed_groups = {"sigungu", "dong", "apt_name", "build_year"}
     if group_by not in allowed_groups:
         return {"error": f"group_by must be one of {sorted(allowed_groups)}"}
+    # Validate the table against the live schema, as correlate does, so the name is
+    # never interpolated straight into SQL.
+    if table not in set(duckdb_store.list_tables()):
+        return {"error": f"table '{table}' not found. Call list_datasets first."}
     sql = (
         f'SELECT "{group_by}" AS grp, COUNT(*) AS trades, '
         f"ROUND(AVG(price_manwon)) AS avg_manwon, "

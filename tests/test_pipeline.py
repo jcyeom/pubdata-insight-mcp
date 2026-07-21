@@ -47,6 +47,35 @@ def test_schema_has_documented_columns(temp_db):
     assert {"sigungu", "price_manwon", "area_m2"} <= cols
 
 
+def test_run_query_cannot_read_local_files(temp_db, tmp_path):
+    """Second line of defense: even SQL that bypasses sanitize cannot touch the disk.
+
+    sanitize() rejects read_csv/glob by name, but the read-only connection must also
+    refuse them at the engine so a guard bug is not enough to leak files.
+    """
+    _ingest("11680")
+    secret = tmp_path / "secret.csv"
+    secret.write_text("col\nleaked\n", encoding="utf-8")
+
+    with pytest.raises(Exception) as exc:
+        run_query(f"SELECT * FROM read_csv_auto('{secret}')", 10)
+    assert "leaked" not in str(exc.value)
+
+
+def test_table_schema_does_not_execute_injected_statement(temp_db):
+    """A quote in the table name must not break out of the PRAGMA identifier."""
+    _ingest("11680")
+    w = WeatherConnector()
+    load_rows(w.dataset, w.fetch(region_code="11680", deal_ym="202406"))
+
+    injected = 'apt_trade") ; PRAGMA table_info("weather'
+    try:
+        cols = {c["name"] for c in table_schema(injected)}
+    except Exception:
+        return  # rejecting outright is an acceptable outcome
+    assert "avg_wind_ms" not in cols, "injected PRAGMA leaked weather's schema"
+
+
 def test_weather_air_join_correlates_negatively(temp_db):
     """Cross-domain: windy days have lower PM10 (negative correlation)."""
     for region in ("11680", "11650"):

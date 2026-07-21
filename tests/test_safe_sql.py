@@ -37,6 +37,33 @@ def test_forbidden_statements_rejected(sql):
         sanitize(sql, 100)
 
 
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT * FROM read_csv_auto('/etc/passwd')",
+        "SELECT * FROM read_csv('/etc/passwd')",
+        "SELECT * FROM read_parquet('/tmp/x.parquet')",
+        "SELECT * FROM read_json_auto('/tmp/x.json')",
+        "SELECT * FROM glob('/Users/*')",
+        "SELECT * FROM parquet_scan('/tmp/x.parquet')",
+    ],
+)
+def test_file_access_functions_rejected(sql):
+    """DuckDB can read the local filesystem through table functions.
+
+    The keyword blocklist alone does not stop these, so they are rejected by name
+    before execution (the read-only connection blocks them again at the engine).
+    """
+    with pytest.raises(UnsafeSQLError):
+        sanitize(sql, 100)
+
+
+def test_column_named_like_a_reader_still_allowed():
+    """Only function *calls* are blocked, not identifiers that merely start with read_."""
+    out = sanitize("SELECT read_count FROM apt_trade", 100)
+    assert "read_count" in out
+
+
 def test_stacked_statements_rejected():
     with pytest.raises(UnsafeSQLError):
         sanitize("SELECT 1; DROP TABLE apt_trade", 100)
