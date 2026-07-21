@@ -14,10 +14,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 uv sync                    # 의존성 설치 (dev 포함하려면 uv sync --extra dev)
-uv run pytest              # 전체 테스트 (SQL 가드/파이프라인/관측성/eval 스코어링)
+uv run pytest              # 전체 테스트 (SQL 가드/파이프라인/관측성/eval 스코어링/MCP 통합)
+uv run pytest -m "not integration"  # 서버 subprocess 없이 빠르게
 uv run pytest tests/test_safe_sql.py::test_stacked_statements_rejected  # 단일 테스트
-uv run pubdata-eval        # 골든 eval 실행 (실패 시 exit 1 — CI 연동됨, Ollama 필요)
+uv run pubdata-eval        # 골든 eval 실행 (실패 시 exit 1, Ollama 필요 — 로컬/수동)
 ```
+
+CI(`.github/workflows/ci.yml`)는 push/PR마다 `pytest`(integration 포함)와 프론트엔드
+`tsc`/`vitest`를 돕니다. `pubdata-eval`은 Ollama가 필요해 CI에서 제외되며, 대신
+`tests/test_eval_contract.py`가 eval 골든값을 오프라인에서 고정합니다.
 
 콘솔 스크립트 (모두 `[project.scripts]`에 정의, `scripts_entry`/각 모듈의 `main()`):
 

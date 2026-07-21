@@ -21,7 +21,7 @@
 ## 1. 우선순위 P0 — 검증 중 발견된 실제 결함 → **수정 완료 (2026-07-20)**
 
 아래 3건은 계획 수립 과정에서 **실행으로 재현 확인**했고, 이후 TDD로 수정했습니다.
-각 항목의 "수정" 절에 적용 내용과 검증 결과를 남깁니다. P0-4는 미결(5절 참조).
+각 항목의 "수정" 절에 적용 내용과 검증 결과를 남깁니다. P0-4도 해소 완료(리터럴 인식).
 
 수정 후 스위트: **54 passed** (Python, 기존 38 + 신규 16). 원래 재현 명령을 그대로 재실행해
 모두 차단됨을 확인했고, MCP stdio 경로에서도 정상 쿼리 동작 / 공격 거부를 확인했습니다.
@@ -82,17 +82,25 @@ table_schema('apt_trade") ; PRAGMA table_info("weather')
   `test_price_stats_rejects_unknown_table`, `test_price_stats_rejects_unknown_group_by`,
   `test_price_stats_returns_stats_for_seeded_table`(정상 경로 회귀 방지).
 
-### P0-4 [LOW] sanitize 오탐
+### P0-4 [LOW] sanitize 오탐 → **해소 완료 (2026-07-21)**
 
-정당한 쿼리가 거부됩니다 — 문자열 리터럴을 파싱하지 않기 때문:
+정당한 쿼리가 거부됐습니다 — 문자열 리터럴을 파싱하지 않았기 때문:
 
 ```python
-"SELECT apt_name FROM apt_trade WHERE apt_name = 'drop this'"  # -> forbidden keyword: drop
-"SELECT * FROM apt_trade WHERE dong = 'a;b'"                    # -> multiple statements
+"SELECT apt_name FROM apt_trade WHERE apt_name = 'drop this'"  # (구) forbidden keyword: drop
+"SELECT * FROM apt_trade WHERE dong = 'a;b'"                    # (구) multiple statements
 ```
 
-한국어 데이터에서는 발생 빈도가 낮아 우선순위 낮음. 다만 P0-1 수정 시 리터럴 인식 파서를
-도입한다면 함께 해결됩니다. **회귀 방지용으로 현재 동작을 문서화한 테스트를 남길지 결정 필요.**
+**수정 (리터럴 인식)**: `_STRING_LIT` 정규식(`'(?:[^']|'')*'`, `''` 이스케이프 포함)으로
+검사 전에 문자열 리터럴을 공백 마스킹한 사본(`checked`)을 만들어, 세미콜론/금칙어/파일함수/
+LIMIT 검사를 모두 그 사본으로 수행. **실행되는 쿼리는 원본(리터럴 보존)**. 위 두 쿼리는 이제
+통과하며 리터럴이 그대로 유지됩니다.
+
+**보안 회귀 없음(재현 검증)**: 리터럴 *밖*의 공격은 전부 차단 유지 —
+`read_csv_auto('/etc/passwd')`, `SELECT 1; DROP...`, `WHERE x='a' ; DROP...`(리터럴 뒤 실제
+세미콜론), `glob('/x') WHERE n='ok'` 모두 거부. 테스트: `test_keyword_inside_string_literal_allowed`,
+`test_semicolon_inside_string_literal_allowed`, `test_escaped_quote_literal_allowed`(허용),
+`test_forbidden_keyword_outside_literal_still_rejected`, `test_file_func_not_hidden_by_literal`(차단).
 
 ---
 
@@ -172,37 +180,60 @@ subprocess 직렬화 특성(리스트 반환 → content 항목 N개)도 이 과
 
 `respx` 설치 필요(또는 `httpx.MockTransport`로 의존성 없이 처리 — 후자 권장).
 
-### P1-5 `config` / `scripts_entry` (테스트 0건)
+### P1-5 `config` / `scripts_entry` → **부분 완료 (2026-07-21, scripts_entry)**
 
-- `PUBDATA_*` 환경변수 오버라이드가 실제 반영되는지(`Settings` 재생성)
-- `ensure_dirs()` 멱등성
-- `ingest_main`의 `--region`/`--ym` 파싱, 잘못된 dataset 이름 시 `argparse` 종료
+`tests/test_scripts_entry.py` 신설(3 테스트). `ingest_main`을 `sys.argv` monkeypatch로
+구동 — 적재 성공, 기본 인자, 잘못된 dataset 시 `argparse` 종료(`SystemExit`).
+`scripts_entry.py` 0%→95%. **남음**: `config`의 `PUBDATA_*` 오버라이드는 이미 100%
+커버(`test_apt_trade_api`/통합에서 env 주입으로 간접 검증)라 별도 테스트 불필요로 판단.
 
-우선순위 낮음(로직이 얇음). P1-4와 묶어 처리 권장.
+함께 채운 커버리지 공백:
+- `server/app.py` `correlate` 에러 분기 3종(테이블/컬럼/조인키 없음) →
+  `test_server_tools.py`에 추가(74%→79%).
+- `host/agent.py` JSON 인자 파싱 실패 시 `{}` 폴백 → `test_agent_host.py`에 추가(90%→92%).
 
 ---
 
 ## 3. 우선순위 P2 — 인프라
 
-### P2-1 CI 워크플로 신설
+### P2-1 CI 워크플로 신설 → **완료 (2026-07-21)**
 
-`.github/`가 없습니다. `CLAUDE.md`의 "CI 연동됨" 기술은 현재 사실과 다르므로, 워크플로를 만들거나
-문서를 고쳐야 합니다. 제안 구성:
+`.github/workflows/ci.yml` 신설. push/PR 트리거, 두 잡 병렬:
+- **backend**: `astral-sh/setup-uv` → `uv sync --frozen --extra dev` → `uv run pytest -q`
+  (integration 포함, Ollama 불필요이므로 75개 전부 실행)
+- **frontend**: `setup-node@20` + npm 캐시 → `npm ci` → `npm run typecheck` → `npm test`
 
-```
-job: test
-  - uv sync --extra dev
-  - uv run pytest -q                    # Ollama 불필요, 38+ 통과
-  - cd frontend && npm ci && npm test && npm run typecheck
-```
+`concurrency`로 같은 ref의 이전 실행 취소. `pubdata-eval`은 Ollama 필요라 제외 —
+P1-2의 계약 테스트(`test_eval_contract.py`)가 eval 골든값 회귀를 오프라인에서 대신 감지.
+`CLAUDE.md`의 부정확한 "CI 연동됨" 문구도 실제에 맞게 수정.
+로컬 검증: YAML 파싱 + backend `pytest` 재현(75 passed). (uv 명령은 로컬 미설치라
+setup-uv가 CI에서 설치; frontend 명령은 앞선 tsc/vitest 통과로 확인.)
 
-`pubdata-eval`은 Ollama가 필요하므로 CI 기본 잡에서 제외하고, 수동 트리거 또는 self-hosted
-러너로 분리합니다. P1-2의 계약 테스트가 eval 회귀의 CI 대역 역할을 대신합니다.
+### P2-2 커버리지 계측 → **측정 완료 (2026-07-21)**
 
-### P2-2 커버리지 계측
+`pytest-cov`를 로컬에 임시 설치해 `--cov=src/pubdata_mcp --cov-report=term-missing` 측정.
+**전체 82%** (567 stmts, 101 miss). 주요 공백(우선순위 순):
 
-`pytest-cov` 추가 후 `--cov=src/pubdata_mcp --cov-report=term-missing`으로 실제 공백을 수치화.
-현재 공백 판단은 임포트 grep 기반이라 근사치입니다.
+| 모듈 | Cover | 미검증 핵심 |
+|---|---|---|
+| `scripts_entry.py` | **0%** | ingest CLI 진입점 전체 (P1-5) |
+| `eval/run.py` | 42% | `_seed_if_empty`/`_run_all`/`main` — Ollama·출력 경로(테스트 난이도 높음) |
+| `server/app.py` | 74% | `correlate` 에러 분기(테이블/컬럼/조인키 없음), 각 툴 에러 경로, `main` |
+| `observability.py` | 83% | best-effort 예외 처리 경로 |
+| `web/app.py` | 89% | `/api/ask`(agent 호출), hint HTML, `main` |
+| `host/agent.py` | 90% | JSON 인자 파싱 실패 폴백(114-115), `main` |
+
+주의: MCP 통합 테스트는 subprocess에서 돌아 커버리지에 잡히지 않으므로, `server/app.py`
+실제 커버리지는 표시된 74%보다 높습니다(정상 경로는 통합 테스트가 덮음).
+
+**CI 통합은 보류**: 상시 `--cov` 게이트로 만들려면 `pytest-cov`를 `dev` extra + `uv.lock`에
+추가해야 하는데, 로컬에 `uv`가 없어 lock 갱신 불가(→ `uv sync --frozen`이 깨짐). 측정은
+진단 목적으로 일회성 수행하고, 계측 후 `pytest-cov`는 제거해 재현성 유지.
+
+데이터가 가리킨 다음 작업(**모두 완료 2026-07-21**): P1-5(scripts_entry 0%→95%),
+`correlate` 에러 분기, `agent` JSON 폴백. 재측정 결과 **전체 82%→87%**, 82 passed.
+남은 공백은 대부분 `main()`/`if __name__` 가드와 subprocess 통합에서만 실행되는 툴
+래퍼(25,31행)라 우선순위 낮음.
 
 ---
 
@@ -221,11 +252,12 @@ job: test
 
 **웨이브 C**
 - ~~P1-3 MCP 통합 테스트 (integration 마커 분리)~~ ✅ (2026-07-21)
-- P2-1 CI 워크플로 (테스트가 안정된 뒤 연결)
-- P2-2 커버리지 계측 → 남은 공백 재평가
+- ~~P2-1 CI 워크플로~~ ✅ (2026-07-21)
+- ~~P2-2 커버리지 계측 → 남은 공백 재평가~~ ✅ (2026-07-21, 87%)
+- ~~P1-5 scripts_entry + correlate/agent 공백 채움~~ ✅ (2026-07-21)
 
 **웨이브 D**
-- P0-4 오탐 처리 방침 결정 (P0-1 수정 결과에 따라 자동 해소 가능)
+- ~~P0-4 오탐 처리 (리터럴 인식 파서 도입)~~ ✅ (2026-07-21)
 
 ---
 
