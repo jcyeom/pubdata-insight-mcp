@@ -40,3 +40,6 @@ packages = ["src/pubdata_mcp"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+markers = [
+    "integration: spins up the MCP server subprocess; slower. Deselect with -m 'not integration'.",
+]
