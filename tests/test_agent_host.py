@@ -141,6 +141,19 @@ async def test_run_parses_stringified_tool_arguments(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_run_falls_back_to_empty_args_on_bad_json(monkeypatch):
+    tools = [SimpleNamespace(name="query_sql", description="", inputSchema=None)]
+    session = _FakeSession(tools, lambda n, a: SimpleNamespace(
+        content=[SimpleNamespace(text="ok")]))
+    _install(monkeypatch, session, [
+        _tool_msg("query_sql", "{not valid json"),  # malformed -> {} fallback
+        _text_msg("done"),
+    ])
+    await agent.run("q", max_steps=5)
+    assert session.calls == [("query_sql", {})]
+
+
+@pytest.mark.asyncio
 async def test_run_records_tool_error_and_continues(monkeypatch):
     tools = [SimpleNamespace(name="boom", description="", inputSchema=None)]
 
