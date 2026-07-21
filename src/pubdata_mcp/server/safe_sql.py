@@ -24,6 +24,11 @@ _COMMENT_LINE = re.compile(r"--[^\n]*")
 _COMMENT_BLOCK = re.compile(r"/\*.*?\*/", re.DOTALL)
 _WORD = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*")
 _LIMIT = re.compile(r"\blimit\b", re.IGNORECASE)
+# A single-quoted string literal, with '' as the escaped inner quote. Masked out
+# before keyword/semicolon checks so literal data ('drop', 'a;b') isn't misread as
+# SQL. The literal stays intact in the returned query — only the *checked* copy is
+# masked.
+_STRING_LIT = re.compile(r"'(?:[^']|'')*'")
 
 # DuckDB reaches the local filesystem through table functions rather than keywords,
 # so the FORBIDDEN set above cannot catch them. Match the *call* form only, so a
@@ -53,12 +58,17 @@ def sanitize(sql: str, max_rows: int) -> str:
     if not cleaned:
         raise UnsafeSQLError("empty query")
 
-    # Reject stacked statements. A single trailing semicolon is allowed.
     body = cleaned.rstrip(";")
-    if ";" in body:
+    # All structural checks run on a copy with string literals blanked out, so a
+    # keyword or ';' that is merely data does not trip the guard. The original body
+    # (literals intact) is what actually executes.
+    checked = _STRING_LIT.sub(" ", body)
+
+    # Reject stacked statements. A single trailing semicolon is allowed.
+    if ";" in checked:
         raise UnsafeSQLError("multiple statements are not allowed")
 
-    lowered = body.lower()
+    lowered = checked.lower()
     first = _WORD.search(lowered)
     if not first or first.group(0) not in ("select", "with"):
         raise UnsafeSQLError("only SELECT / WITH queries are allowed")
@@ -68,7 +78,7 @@ def sanitize(sql: str, max_rows: int) -> str:
     if hit:
         raise UnsafeSQLError(f"forbidden keyword(s): {', '.join(sorted(hit))}")
 
-    file_func = _FILE_FUNC.search(body)
+    file_func = _FILE_FUNC.search(checked)
     if file_func:
         raise UnsafeSQLError(
             f"file-access function is not allowed: {file_func.group(1)}"
@@ -76,6 +86,6 @@ def sanitize(sql: str, max_rows: int) -> str:
 
     # Enforce a row cap. If the caller already limited rows, keep the lower value
     # by wrapping; otherwise append our limit.
-    if _LIMIT.search(body):
+    if _LIMIT.search(checked):
         return f"SELECT * FROM ({body}) AS _capped LIMIT {max_rows}"
     return f"{body} LIMIT {max_rows}"

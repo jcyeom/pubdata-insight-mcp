@@ -64,6 +64,36 @@ def test_column_named_like_a_reader_still_allowed():
     assert "read_count" in out
 
 
+def test_keyword_inside_string_literal_allowed():
+    """A forbidden word inside a string literal is data, not a statement — allow it."""
+    out = sanitize("SELECT apt_name FROM apt_trade WHERE apt_name = 'drop this'", 100)
+    assert "'drop this'" in out  # literal preserved in the executed query
+
+
+def test_semicolon_inside_string_literal_allowed():
+    """A semicolon inside a literal must not read as a stacked statement."""
+    out = sanitize("SELECT * FROM apt_trade WHERE dong = 'a;b'", 100)
+    assert "'a;b'" in out
+
+
+def test_escaped_quote_literal_allowed():
+    """Doubled single-quotes are one literal; the keyword inside stays data."""
+    out = sanitize("SELECT * FROM apt_trade WHERE apt_name = 'a''drop''b'", 100)
+    assert "'a''drop''b'" in out
+
+
+def test_forbidden_keyword_outside_literal_still_rejected():
+    """Masking literals must not weaken the guard for real keywords."""
+    with pytest.raises(UnsafeSQLError):
+        sanitize("SELECT * FROM apt_trade WHERE x = 'ok'; DROP TABLE apt_trade", 100)
+
+
+def test_file_func_not_hidden_by_literal(monkeypatch):
+    """read_csv(...) is outside the literal, so it is still caught."""
+    with pytest.raises(UnsafeSQLError):
+        sanitize("SELECT * FROM read_csv('data') WHERE note = 'hi'", 100)
+
+
 def test_stacked_statements_rejected():
     with pytest.raises(UnsafeSQLError):
         sanitize("SELECT 1; DROP TABLE apt_trade", 100)
