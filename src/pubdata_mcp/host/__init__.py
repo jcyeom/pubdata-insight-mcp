@@ -1,1 +1,1 @@
-"""MCP host / agent package."""
+"""MCP 호스트/에이전트 패키지."""

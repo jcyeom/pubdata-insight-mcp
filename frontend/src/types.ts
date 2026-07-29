@@ -1,5 +1,5 @@
-// API response types — the single source of truth mirroring the FastAPI backend.
-// When the backend changes shape, update here first. Each type notes its source.
+// API 응답 타입 — FastAPI 백엔드를 그대로 반영하는 단일 진실 공급원(single source of truth)이다.
+// 백엔드 응답 형태가 바뀌면 여기부터 수정한다. 각 타입은 출처를 주석으로 명시한다.
 
 // GET /api/health  ← web/app.py:health
 export interface Health {
@@ -40,7 +40,7 @@ export interface CatalogText {
   text: string;
 }
 
-// POST /api/ask  ← host/agent.py:run (trace entry = agent.py entry dict)
+// POST /api/ask  ← host/agent.py:run (TraceEntry는 agent.py가 만드는 entry dict와 같은 형태)
 export interface TraceEntry {
   step: number;
   tool: string;
@@ -58,7 +58,7 @@ export interface AskResult {
   trace: TraceEntry[];
 }
 
-// GET /api/eval  ← web/app.py:eval_report (eval/run.py report schema)
+// GET /api/eval  ← web/app.py:eval_report (리포트 스키마는 eval/run.py가 정한다)
 export interface EvalCase {
   id: string;
   passed: boolean;

@@ -1,4 +1,4 @@
-"""Unit tests for observability logging and eval scoring (no LLM/network)."""
+"""관측성 로깅과 eval 채점에 대한 단위 테스트 (LLM·네트워크 없음)."""
 import pytest
 
 from pubdata_mcp import observability
@@ -27,7 +27,7 @@ def test_record_and_read_roundtrip(temp_trace):
     observability.record_run("q2", _fake_result(answer="다른 답"))
     recent = observability.read_recent(10)
     assert len(recent) == 2
-    assert recent[0]["question"] == "q2"  # newest first
+    assert recent[0]["question"] == "q2"  # 최신 항목이 먼저
     assert recent[1]["tools_called"] == ["price_stats"]
 
 

@@ -40,7 +40,7 @@ describe("QaView", () => {
     fireEvent.click(screen.getByRole("button", { name: example }));
     expect(mockPost).toHaveBeenCalledWith("/api/ask", { question: example });
     expect((screen.getByPlaceholderText(/평균 거래가/) as HTMLInputElement).value).toBe(example);
-    // Let the resolved request settle so the state update is wrapped in act().
+    // resolve된 요청이 마무리되도록 기다려서 state 갱신이 act() 안에서 일어나게 한다.
     await screen.findByText(/강남 평균/);
   });
 

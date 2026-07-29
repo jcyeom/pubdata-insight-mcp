@@ -1,11 +1,11 @@
-"""MCP server exposing the public-data mart over stdio.
+"""공공데이터 마트를 stdio로 노출하는 MCP 서버.
 
-Tools:
-  - list_datasets      : discover available tables + descriptions
-  - describe_schema    : column names/types for a table
-  - query_sql          : run a validated read-only SELECT
-  - price_stats        : pre-built analytics over apt_trade (avg/min/max by group)
-  - correlate          : cross-dataset Pearson correlation on shared keys
+툴:
+  - list_datasets      : 사용 가능한 테이블 + 설명 조회
+  - describe_schema    : 테이블의 컬럼명/타입
+  - query_sql          : 검증을 거친 read-only SELECT 실행
+  - price_stats        : apt_trade 사전 정의 분석 (그룹별 avg/min/max)
+  - correlate          : 공유 키 기반 데이터셋 간 Pearson 상관
 """
 from __future__ import annotations
 
@@ -21,22 +21,22 @@ mcp = FastMCP("pubdata-mcp")
 
 @mcp.tool()
 def list_datasets() -> list[dict]:
-    """List datasets available in the mart with their title and description."""
+    """마트에서 사용 가능한 데이터셋을 제목·설명과 함께 나열한다."""
     return catalog.list_datasets()
 
 
 @mcp.tool()
 def describe_schema(table: str) -> dict:
-    """Return column names and types for a table so the agent can write SQL."""
+    """에이전트가 SQL을 작성할 수 있도록 테이블의 컬럼명과 타입을 반환한다."""
     return catalog.describe_schema(table)
 
 
 @mcp.tool()
 def query_sql(sql: str) -> dict:
-    """Run a read-only SELECT against the mart.
+    """마트에 read-only SELECT를 실행한다.
 
-    Only single SELECT / WITH statements are allowed; results are row-capped.
-    Use describe_schema to learn column names before querying.
+    단일 SELECT / WITH 문만 허용되며 결과 행 수에 상한이 걸린다.
+    쿼리 전에 describe_schema로 컬럼명을 먼저 확인하라.
     """
     try:
         safe = sanitize(sql, settings.max_rows)
@@ -44,21 +44,21 @@ def query_sql(sql: str) -> dict:
         return {"error": f"rejected: {exc}"}
     try:
         return duckdb_store.run_query(safe, settings.max_rows)
-    except Exception as exc:  # surface DuckDB errors to the agent
+    except Exception as exc:  # DuckDB 에러를 에이전트에게 그대로 노출한다
         return {"error": f"query failed: {exc}"}
 
 
 @mcp.tool()
 def price_stats(table: str = "apt_trade", group_by: str = "sigungu") -> dict:
-    """Average / min / max / count of price_manwon grouped by a column.
+    """price_manwon을 한 컬럼으로 그룹핑해 평균 / 최소 / 최대 / 건수를 낸다.
 
-    A convenience analytics tool so the agent needn't hand-write aggregation SQL.
+    에이전트가 집계 SQL을 직접 작성하지 않아도 되게 하는 편의 분석 툴이다.
     """
     allowed_groups = {"sigungu", "dong", "apt_name", "build_year"}
     if group_by not in allowed_groups:
         return {"error": f"group_by must be one of {sorted(allowed_groups)}"}
-    # Validate the table against the live schema, as correlate does, so the name is
-    # never interpolated straight into SQL.
+    # correlate와 마찬가지로 테이블명을 라이브 스키마로 검증해, 이름이 SQL에
+    # 그대로 보간되는 일이 없게 한다.
     if table not in set(duckdb_store.list_tables()):
         return {"error": f"table '{table}' not found. Call list_datasets first."}
     sql = (
@@ -76,12 +76,12 @@ def price_stats(table: str = "apt_trade", group_by: str = "sigungu") -> dict:
 
 @mcp.tool()
 def correlate(table_a: str, col_a: str, table_b: str, col_b: str) -> dict:
-    """Pearson correlation between two numeric columns across two datasets.
+    """두 데이터셋에 걸친 두 숫자 컬럼 간 Pearson 상관을 구한다.
 
-    Joins the tables on their shared keys (obs_date and/or region_code) and returns
-    corr(col_a, col_b) plus the joined sample size. Example: correlate weather.avg_wind_ms
-    with air_quality.pm10 to see whether windy days have cleaner air.
-    Table and column names are validated against the live schema before use.
+    두 테이블을 공유 키(obs_date 및/또는 region_code)로 조인해 corr(col_a, col_b)와
+    조인된 표본 크기를 반환한다. 예: weather.avg_wind_ms와 air_quality.pm10을 correlate하면
+    바람이 센 날에 공기가 더 깨끗한지 볼 수 있다.
+    테이블명과 컬럼명은 사용 전에 라이브 스키마로 검증한다.
     """
     tables = set(duckdb_store.list_tables())
     for tbl in (table_a, table_b):
@@ -99,7 +99,7 @@ def correlate(table_a: str, col_a: str, table_b: str, col_b: str) -> dict:
     if not join_keys:
         return {"error": f"{table_a} and {table_b} share no join key (obs_date/region_code)."}
 
-    # Identifiers are whitelisted against the schema above, so interpolation is safe.
+    # 위에서 식별자를 스키마 기준 whitelist로 검증했으므로 보간해도 안전하다.
     on = " AND ".join(f'a."{k}" = b."{k}"' for k in join_keys)
     sql = (
         f'SELECT ROUND(corr(a."{col_a}", b."{col_b}"), 4) AS correlation, COUNT(*) AS n '
@@ -121,7 +121,7 @@ def correlate(table_a: str, col_a: str, table_b: str, col_b: str) -> dict:
 
 @mcp.resource("pubdata://catalog")
 def catalog_resource() -> str:
-    """Human-readable catalog of datasets, exposed as an MCP resource."""
+    """사람이 읽을 수 있는 데이터셋 카탈로그. MCP 리소스로 노출된다."""
     return catalog.catalog_text()
 
 

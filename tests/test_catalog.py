@@ -1,7 +1,7 @@
-"""Unit tests for the shared catalog logic (catalog.py).
+"""공유 카탈로그 로직(catalog.py)에 대한 단위 테스트.
 
-Covers design cases C1-C5 in docs/frontend-design.md. No network / no LLM: uses
-the deterministic mock connectors seeded into an isolated temp DuckDB.
+docs/frontend-design.md의 설계 케이스 C1-C5를 다룬다. 네트워크·LLM 없음: 격리된
+임시 DuckDB에 시딩한 결정론적 mock 커넥터를 사용한다.
 """
 import pytest
 
@@ -13,11 +13,11 @@ from pubdata_mcp.store import duckdb_store, load_rows
 
 @pytest.fixture()
 def temp_db(tmp_path, monkeypatch):
-    """Isolated DuckDB. Create the empty file so read-only opens succeed even
-    before any table is loaded (mirrors a freshly-seeded, still-empty mart)."""
+    """격리된 DuckDB. 빈 파일을 미리 만들어 두어 테이블이 하나도 적재되기 전에도
+    read-only open이 성공하도록 한다 (막 시딩되어 아직 비어 있는 마트를 흉내)."""
     monkeypatch.setattr(settings, "duckdb_path", tmp_path / "test.duckdb")
-    monkeypatch.setattr(settings, "data_go_kr_key", "")  # force mock path
-    with duckdb_store.connect():  # write connection creates the file
+    monkeypatch.setattr(settings, "data_go_kr_key", "")  # mock 경로 강제
+    with duckdb_store.connect():  # 쓰기 커넥션이 파일을 생성한다
         pass
     return settings.duckdb_path
 
@@ -34,14 +34,14 @@ def test_list_datasets_empty_mart_all_unloaded(temp_db):
     assert all(d["loaded"] is False for d in out)
 
 
-# --- C1b: DB file never created (fresh deploy before ingest) must not raise ---
+# --- C1b: DB 파일이 아예 생성된 적 없는 경우(ingest 전의 신규 배포)에도 예외가 나면 안 됨 ---
 def test_list_datasets_missing_db_file_degrades_gracefully(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "duckdb_path", tmp_path / "never_created.duckdb")
     monkeypatch.setattr(settings, "data_go_kr_key", "")
-    out = catalog.list_datasets()  # would 500 if it opened a missing DB read-only
+    out = catalog.list_datasets()  # 존재하지 않는 DB를 read-only로 열면 500이 났을 것
     assert {d["name"] for d in out} == {"apt_trade", "weather", "air_quality"}
     assert all(d["loaded"] is False for d in out)
-    # describe_schema also degrades to a structured error, not an exception.
+    # describe_schema도 예외가 아니라 구조화된 에러로 degrade한다.
     assert "error" in catalog.describe_schema("apt_trade")
 
 
@@ -61,9 +61,9 @@ def test_describe_schema_has_columns_and_descriptions(temp_db):
     assert res["table"] == "apt_trade"
     names = {c["name"] for c in res["columns"]}
     assert "price_manwon" in names
-    # Every column carries a (possibly empty) description string from the connector.
+    # 모든 컬럼은 커넥터에서 온 (비어 있을 수도 있는) description 문자열을 갖는다.
     price = next(c for c in res["columns"] if c["name"] == "price_manwon")
-    assert price["description"]  # non-empty for documented columns
+    assert price["description"]  # 문서화된 컬럼은 비어 있지 않아야 함
 
 
 # --- C4 ---

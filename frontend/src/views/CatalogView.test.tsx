@@ -21,7 +21,7 @@ const SCHEMA: SchemaResponse = {
   ],
 };
 
-// Route the mock by request path so mount (datasets + catalog) and clicks (schema) all resolve.
+// 요청 경로별로 mock을 라우팅해서 마운트(datasets + catalog)와 클릭(schema)이 모두 resolve되게 한다.
 function routeGet(over: { datasets?: unknown; schema?: unknown; reject?: string } = {}) {
   mockGet.mockImplementation((path: string) => {
     if (over.reject && path === "/api/datasets") return Promise.reject(new Error(over.reject));
@@ -60,7 +60,7 @@ describe("CatalogView", () => {
     fireEvent.click(await screen.findByText("아파트 실거래가"));
     expect(await screen.findByText("sigungu")).toBeInTheDocument();
     expect(screen.getByText("price_manwon")).toBeInTheDocument();
-    // The component must request the schema for the clicked dataset by name.
+    // 컴포넌트는 클릭된 데이터셋의 이름으로 스키마를 요청해야 한다.
     expect(mockGet).toHaveBeenCalledWith("/api/datasets/apt_trade/schema");
   });
 
@@ -101,15 +101,15 @@ describe("CatalogView", () => {
     expect(await screen.findByText(/오류:.*HTTP 500/)).toBeInTheDocument();
   });
 
-  // K8 — schema fetch race: a slow response for a previously-clicked card must
-  // not overwrite the schema of the card the user is now looking at.
+  // K8 — 스키마 fetch 경합 조건: 이전에 클릭한 카드의 느린 응답이 사용자가 지금
+  // 보고 있는 카드의 스키마를 덮어써서는 안 된다.
   it("ignores a stale schema response from a previously-clicked card", async () => {
     const WEATHER_SCHEMA: SchemaResponse = {
       table: "weather",
       columns: [{ name: "avg_wind_ms", type: "DOUBLE", description: "풍속" }],
     };
-    // Schema requests return controllable deferred promises, keyed by path, so
-    // the test can resolve them out of click order.
+    // 스키마 요청은 경로를 키로 하는, 제어 가능한 지연 promise를 반환하도록 해서
+    // 테스트가 클릭 순서와 다르게 resolve할 수 있게 한다.
     const resolvers: Record<string, (v: unknown) => void> = {};
     mockGet.mockImplementation((path: string) => {
       if (path === "/api/datasets") return Promise.resolve(DATASETS);
@@ -120,9 +120,9 @@ describe("CatalogView", () => {
     });
 
     render(<CatalogView />);
-    // Click apt_trade (this request will resolve LAST — it is the stale one).
+    // apt_trade를 클릭 (이 요청은 나중에 resolve됨 — 즉 stale한 요청이다).
     fireEvent.click(await screen.findByText("아파트 실거래가"));
-    // Then click weather (the current selection; resolves FIRST).
+    // 이어서 weather를 클릭 (현재 선택 항목; 먼저 resolve됨).
     fireEvent.click(screen.getByText("기상"));
 
     await act(async () => {
@@ -130,7 +130,7 @@ describe("CatalogView", () => {
     });
     expect(await screen.findByText("avg_wind_ms")).toBeInTheDocument();
 
-    // The stale apt_trade response now lands — it must be discarded.
+    // 이제 stale한 apt_trade 응답이 도착한다 — 이는 버려져야 한다.
     await act(async () => {
       resolvers["/api/datasets/apt_trade/schema"](SCHEMA);
     });

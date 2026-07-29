@@ -1,1 +1,1 @@
-"""Agent evaluation harness."""
+"""에이전트 평가 하네스."""

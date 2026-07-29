@@ -1,1 +1,1 @@
-"""MCP server package."""
+"""MCP 서버 패키지."""

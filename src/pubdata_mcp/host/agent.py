@@ -1,7 +1,7 @@
-"""Ollama-powered MCP host.
+"""Ollama 기반 MCP 호스트.
 
-Launches the pubdata MCP server as a subprocess (stdio), exposes its tools to an
-Ollama model, and runs a tool-calling loop until the model produces a final answer.
+pubdata MCP 서버를 subprocess(stdio)로 띄우고 그 툴들을 Ollama 모델에
+노출한 뒤, 모델이 최종 답을 낼 때까지 tool-calling 루프를 돈다.
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ SYSTEM_PROMPT = (
 
 
 def _mcp_tools_to_ollama(tools) -> list[dict]:
-    """Convert MCP tool definitions to the Ollama function-tool schema."""
+    """MCP 툴 정의를 Ollama function-tool 스키마로 변환한다."""
     out = []
     for t in tools:
         out.append(
@@ -53,7 +53,7 @@ def _mcp_tools_to_ollama(tools) -> list[dict]:
 
 
 def _tool_result_text(result) -> str:
-    """Flatten an MCP CallToolResult into a string for the model."""
+    """MCP CallToolResult를 모델에 전달할 문자열로 평탄화한다."""
     parts = []
     for item in result.content:
         text = getattr(item, "text", None)
@@ -63,11 +63,11 @@ def _tool_result_text(result) -> str:
 
 
 async def run(question: str, max_steps: int = 8) -> dict:
-    """Answer ``question`` and return a structured trace.
+    """``question``에 답하고 구조화된 trace를 반환한다.
 
-    Returns ``{answer, model, tools, steps, elapsed_ms, trace}`` where each trace
-    entry records a tool call (name, args, result preview, duration). The trace
-    feeds both the web UI and the observability / eval tooling.
+    ``{answer, model, tools, steps, elapsed_ms, trace}``를 반환하며, 각
+    trace 항목은 툴 호출 하나(이름, 인자, 결과 미리보기, 소요 시간)를
+    기록한다. 이 trace가 웹 UI와 관측성/eval 도구 양쪽의 입력이 된다.
     """
     server = StdioServerParameters(command=sys.executable, args=["-m", "pubdata_mcp.server.app"])
     client = ollama.AsyncClient(host=settings.ollama_host)
@@ -92,8 +92,8 @@ async def run(question: str, max_steps: int = 8) -> dict:
                     model=settings.ollama_model,
                     messages=messages,
                     tools=ollama_tools,
-                    # temperature=0 makes small-model tool selection far more reliable
-                    # and keeps demo answers reproducible.
+                    # temperature=0으로 두면 소형 모델의 툴 선택이 훨씬 안정적이 되고
+                    # 데모 답변의 재현성도 유지된다.
                     options={"temperature": 0},
                 )
                 msg = resp["message"]

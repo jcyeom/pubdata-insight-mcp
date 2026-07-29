@@ -1,4 +1,4 @@
-"""Tests for the read-only SQL guard."""
+"""read-only SQL 가드에 대한 테스트."""
 import pytest
 
 from pubdata_mcp.server.safe_sql import UnsafeSQLError, sanitize
@@ -49,86 +49,86 @@ def test_forbidden_statements_rejected(sql):
     ],
 )
 def test_file_access_functions_rejected(sql):
-    """DuckDB can read the local filesystem through table functions.
+    """DuckDB는 테이블 함수를 통해 로컬 파일시스템을 읽을 수 있다.
 
-    The keyword blocklist alone does not stop these, so they are rejected by name
-    before execution (the read-only connection blocks them again at the engine).
+    키워드 블록리스트만으로는 이를 막지 못하므로, 실행 전에 이름으로 거부한다
+    (read-only 커넥션도 엔진 레벨에서 다시 한번 차단한다).
     """
     with pytest.raises(UnsafeSQLError):
         sanitize(sql, 100)
 
 
 def test_column_named_like_a_reader_still_allowed():
-    """Only function *calls* are blocked, not identifiers that merely start with read_."""
+    """차단되는 것은 함수 *호출*뿐이며, 단지 read_로 시작하는 식별자는 아니다."""
     out = sanitize("SELECT read_count FROM apt_trade", 100)
     assert "read_count" in out
 
 
 def test_keyword_inside_string_literal_allowed():
-    """A forbidden word inside a string literal is data, not a statement — allow it."""
+    """문자열 리터럴 안의 금칙어는 문(statement)이 아니라 데이터다 — 허용해야 한다."""
     out = sanitize("SELECT apt_name FROM apt_trade WHERE apt_name = 'drop this'", 100)
-    assert "'drop this'" in out  # literal preserved in the executed query
+    assert "'drop this'" in out  # 실행되는 쿼리에 리터럴이 그대로 보존됨
 
 
 def test_semicolon_inside_string_literal_allowed():
-    """A semicolon inside a literal must not read as a stacked statement."""
+    """리터럴 안의 세미콜론은 stacked statement로 읽히면 안 된다."""
     out = sanitize("SELECT * FROM apt_trade WHERE dong = 'a;b'", 100)
     assert "'a;b'" in out
 
 
 def test_escaped_quote_literal_allowed():
-    """Doubled single-quotes are one literal; the keyword inside stays data."""
+    """작은따옴표 두 개를 겹친 것은 하나의 리터럴이며, 그 안의 키워드는 데이터로 남는다."""
     out = sanitize("SELECT * FROM apt_trade WHERE apt_name = 'a''drop''b'", 100)
     assert "'a''drop''b'" in out
 
 
 def test_forbidden_keyword_outside_literal_still_rejected():
-    """Masking literals must not weaken the guard for real keywords."""
+    """리터럴을 마스킹하더라도 실제 키워드에 대한 가드가 약해지면 안 된다."""
     with pytest.raises(UnsafeSQLError):
         sanitize("SELECT * FROM apt_trade WHERE x = 'ok'; DROP TABLE apt_trade", 100)
 
 
 def test_file_func_not_hidden_by_literal(monkeypatch):
-    """read_csv(...) is outside the literal, so it is still caught."""
+    """read_csv(...)는 리터럴 바깥에 있으므로 여전히 걸러져야 한다."""
     with pytest.raises(UnsafeSQLError):
         sanitize("SELECT * FROM read_csv('data') WHERE note = 'hi'", 100)
 
 
 def test_double_dash_inside_literal_is_preserved():
-    """A '--' inside a string literal is data, not a line comment.
+    """문자열 리터럴 안의 '--'는 라인 주석이 아니라 데이터다.
 
-    Regression for the P0-4 follow-up: comment stripping used to run on the raw
-    SQL before literals were considered, truncating 'A동 3--4' to 'A동 3 and
-    producing an unterminated-string query. The literal must survive intact.
+    P0-4 후속 회귀 테스트: 예전에는 리터럴을 고려하기 전에 raw SQL에 주석 제거가
+    먼저 돌아서 'A동 3--4'가 'A동 3으로 잘리고 문자열이 종료되지 않은 쿼리가
+    만들어졌다. 리터럴은 온전히 살아남아야 한다.
     """
     out = sanitize("SELECT apt_name FROM apt_trade WHERE apt_name = 'A동 3--4'", 100)
     assert "'A동 3--4'" in out
-    # No dangling/unterminated quote: quotes must be balanced in the executed SQL.
+    # 매달린/종료되지 않은 따옴표가 없어야 함: 실행되는 SQL에서 따옴표는 짝이 맞아야 한다.
     assert out.count("'") % 2 == 0
 
 
 def test_block_comment_markers_inside_literal_are_preserved():
-    """'/*' and '*/' inside a literal must not be treated as a block comment."""
+    """리터럴 안의 '/*'와 '*/'는 블록 주석으로 처리되면 안 된다."""
     out = sanitize("SELECT note FROM apt_trade WHERE note = '/* keep */ me'", 100)
     assert "'/* keep */ me'" in out
 
 
 def test_real_line_comment_is_still_stripped():
-    """A genuine -- comment (outside any literal) is removed; the query still runs."""
+    """(어떤 리터럴 밖에 있는) 진짜 -- 주석은 제거되며, 쿼리는 그래도 실행된다."""
     out = sanitize("SELECT apt_name FROM apt_trade -- fetch names\n", 100)
     assert out.lower().startswith("select")
     assert "fetch names" not in out
 
 
 def test_forbidden_keyword_inside_real_comment_is_ignored():
-    """A forbidden keyword that lives only inside a comment is not executed."""
+    """주석 안에만 존재하는 금칙 키워드는 실행되지 않는다."""
     out = sanitize("SELECT 1 /* DROP TABLE apt_trade */ FROM apt_trade", 100)
     assert out.lower().startswith("select")
     assert "drop" not in out.lower()
 
 
 def test_double_dash_in_literal_does_not_hide_a_stacked_statement():
-    """The literal-aware strip must not let a real trailing statement slip through."""
+    """리터럴을 인식하는 제거 로직이라도 실제 뒤따르는 statement를 놓쳐서는 안 된다."""
     with pytest.raises(UnsafeSQLError):
         sanitize(
             "SELECT apt_name FROM apt_trade WHERE x = 'a--b'; DROP TABLE apt_trade",
@@ -137,13 +137,13 @@ def test_double_dash_in_literal_does_not_hide_a_stacked_statement():
 
 
 def test_quote_in_double_quoted_identifier_does_not_hide_stacked_statement():
-    """Security regression: a ' inside a "..." identifier must not desync quote
-    pairing and smuggle a stacked ';'/keyword past the guard.
+    """보안 회귀 테스트: "..." 식별자 안의 '가 따옴표 짝맞춤을 어긋나게 해서
+    stacked ';'/키워드를 가드 몰래 밀반입하면 안 된다.
 
-    ``"x'y"`` is one identifier; the lone ' inside it used to be read as a string
-    open, pairing with the ' in ``z='a'`` and masking the ``; DROP TABLE t``
-    between them so neither the stacked-statement nor forbidden-keyword check
-    fired. Identifier-aware masking closes that.
+    ``"x'y"``는 하나의 식별자다. 그 안의 단독 '가 예전에는 문자열 시작으로
+    읽혀서 ``z='a'``의 '와 짝지어지고, 그 사이의 ``; DROP TABLE t``를 가려버려
+    stacked-statement 검사도 forbidden-keyword 검사도 걸리지 않았다.
+    식별자를 인식하는 마스킹이 이 구멍을 막는다.
     """
     with pytest.raises(UnsafeSQLError):
         sanitize("SELECT \"x'y\" AS c ; DROP TABLE t WHERE z='a'", 100)
@@ -155,7 +155,7 @@ def test_paired_quotes_across_two_identifiers_does_not_hide_keyword():
 
 
 def test_double_dash_inside_quoted_identifier_is_preserved():
-    """A '--' inside a double-quoted identifier is part of the name, not a comment."""
+    """이중 따옴표 식별자 안의 '--'는 주석이 아니라 이름의 일부다."""
     out = sanitize('SELECT 1 FROM t WHERE "col--x" = 1', 100)
     assert '"col--x"' in out
 
@@ -166,31 +166,31 @@ def test_block_comment_markers_inside_quoted_identifier_are_preserved():
 
 
 def test_quoted_identifier_matching_a_keyword_is_allowed():
-    """A double-quoted identifier equal to a forbidden word is data, not a statement."""
+    """금칙어와 동일한 이중 따옴표 식별자는 statement가 아니라 데이터다."""
     out = sanitize('SELECT "drop" FROM apt_trade', 100)
     assert '"drop"' in out
 
 
 def test_escaped_double_quote_identifier_is_handled():
-    """"" escapes a quote inside an identifier; the guard must not mis-pair on it."""
+    """"" 는 식별자 안에서 따옴표를 이스케이프한다; 가드가 이를 잘못 짝지으면 안 된다."""
     out = sanitize('SELECT "a""b" FROM t', 100)
     assert '"a""b"' in out
 
 
 def test_dollar_quoted_string_does_not_hide_stacked_statement():
-    """Security regression: DuckDB ``$$...$$`` spans must be quote-aware.
+    """보안 회귀 테스트: DuckDB의 ``$$...$$`` 구간은 따옴표를 인식해야 한다.
 
-    A lone ' inside ``$$a'b$$`` used to open a phantom mask span that swallowed the
-    rest of the query, so neither the stacked-statement nor the forbidden-keyword
-    check saw ``; CREATE TABLE evil``. Verified against duckdb: the payload really
-    did create the table when run on a writable connection.
+    ``$$a'b$$`` 안의 단독 '가 예전에는 유령 마스크 구간을 열어 쿼리의 나머지를
+    통째로 삼켜버려서, stacked-statement 검사도 forbidden-keyword 검사도
+    ``; CREATE TABLE evil``을 보지 못했다. duckdb에 직접 검증: 쓰기 가능한
+    커넥션에서 실행하면 이 payload가 실제로 테이블을 생성했다.
     """
     with pytest.raises(UnsafeSQLError):
         sanitize("SELECT $$a'b$$ AS z ; CREATE TABLE evil AS SELECT 'x'", 100)
 
 
 def test_dollar_quoted_string_does_not_hide_file_function():
-    """The same desync used to hide read_csv( from the file-function check."""
+    """같은 방식의 짝맞춤 어긋남이 file-function 검사에서 read_csv(를 숨겼다."""
     with pytest.raises(UnsafeSQLError):
         sanitize(
             "SELECT $$a'b$$ AS z, c FROM read_csv('/etc/hosts', "
@@ -205,17 +205,16 @@ def test_tagged_dollar_quote_does_not_hide_stacked_statement():
 
 
 def test_dollar_quoted_literal_is_preserved_as_data():
-    """A forbidden word and a ';' inside a dollar-quoted literal are just data."""
+    """dollar-quoted 리터럴 안의 금칙어와 ';'는 그냥 데이터일 뿐이다."""
     out = sanitize("SELECT $$drop;me$$ AS c FROM apt_trade", 100)
     assert "$$drop;me$$" in out
 
 
 def test_double_dash_inside_dollar_quote_is_preserved():
-    """A '--' inside ``$$...$$`` is data — the comment stripper must not eat it.
+    """``$$...$$`` 안의 '--'는 데이터다 — 주석 제거 로직이 이를 먹어치우면 안 된다.
 
-    Regression: the scanner did not know about dollar quoting, so
-    ``SELECT $$a--b$$ AS c`` was silently rewritten to ``SELECT $$a`` — a different,
-    unterminated statement.
+    회귀 테스트: 스캐너가 dollar quoting을 모르던 시절엔 ``SELECT $$a--b$$ AS c``가
+    조용히 ``SELECT $$a``로 다시 쓰여버렸다 — 전혀 다른, 종료되지 않은 statement.
     """
     out = sanitize("SELECT $$a--b$$ AS c", 100)
     assert "$$a--b$$" in out
@@ -227,10 +226,10 @@ def test_block_comment_markers_inside_dollar_quote_are_preserved():
 
 
 def test_escape_string_does_not_hide_stacked_statement():
-    r"""Security regression: in ``E'...'`` a backslash escapes the next character.
+    r"""보안 회귀 테스트: ``E'...'``에서는 백슬래시가 다음 문자를 이스케이프한다.
 
-    ``E'\''`` is one literal containing a quote. Treating the escaped quote as the
-    closing quote paired it with a later ' and masked the statement in between.
+    ``E'\''``는 따옴표를 포함한 하나의 리터럴이다. 이스케이프된 따옴표를 닫는
+    따옴표로 취급하면 뒤에 나오는 '와 짝지어져 그 사이의 statement를 가려버렸다.
     """
     with pytest.raises(UnsafeSQLError):
         sanitize(r"SELECT E'\'' AS z ; CREATE TABLE evil AS SELECT 'x'", 100)
@@ -242,7 +241,7 @@ def test_escape_string_literal_is_preserved():
 
 
 def test_word_ending_in_e_is_not_read_as_escape_string():
-    """Only a standalone E prefix starts an escape string, not any word ending in e."""
+    """단독으로 오는 E 접두사만 escape string을 시작하며, e로 끝나는 아무 단어나 해당하지 않는다."""
     out = sanitize("SELECT CASE WHEN dong = 'a' THEN 1 ELSE 0 END FROM apt_trade", 100)
     assert "'a'" in out
 
@@ -258,9 +257,10 @@ def test_word_ending_in_e_is_not_read_as_escape_string():
     ],
 )
 def test_unterminated_quote_rejected(sql):
-    """Unterminated spans cannot execute anyway; rejecting beats masking the tail.
+    """종료되지 않은 구간은 어차피 실행될 수 없다; 거부하는 편이 꼬리를 마스킹하는
+    것보다 낫다.
 
-    Masking to end-of-input would let ``SELECT 1 $$; DROP TABLE t`` look clean.
+    입력 끝까지 마스킹해버리면 ``SELECT 1 $$; DROP TABLE t``가 깨끗해 보이게 된다.
     """
     with pytest.raises(UnsafeSQLError):
         sanitize(sql, 100)

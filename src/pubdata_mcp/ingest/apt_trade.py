@@ -1,7 +1,7 @@
-"""Connector for 국토교통부 아파트 매매 실거래가 (data.go.kr).
+"""국토교통부 아파트 매매 실거래가 (data.go.kr) 커넥터.
 
-Endpoint: RTMSDataSvcAptTradeDev (XML). When no service key is configured the
-connector yields deterministic mock rows so the pipeline runs end-to-end offline.
+엔드포인트: RTMSDataSvcAptTradeDev (XML). 서비스 키가 설정되지 않은 경우
+커넥터는 결정론적 mock 행을 반환하여 파이프라인이 오프라인에서도 end-to-end로 동작한다.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ API_URL = (
     "http://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev"
 )
 
-# A handful of real Seoul district codes (LAWD_CD, first 5 digits of the 법정동 code).
+# 실제 서울 자치구 코드 몇 개 (LAWD_CD, 법정동 코드의 앞 5자리).
 REGION_NAMES = {
     "11680": ("서울특별시", "강남구"),
     "11650": ("서울특별시", "서초구"),
@@ -100,12 +100,12 @@ class AptTradeConnector(Connector):
 
 
 def _mock_rows(region_code: str, deal_ym: str) -> list[dict]:
-    """Deterministic sample data so the demo works without an API key."""
+    """API 키 없이도 데모가 동작하도록 하는 결정론적 샘플 데이터."""
     sido, sigungu = REGION_NAMES.get(region_code, ("서울특별시", "강남구"))
     year, month = deal_ym[:4], deal_ym[4:6]
-    # Per-region price multiplier so cross-region comparisons are meaningful in demos.
+    # 데모에서 지역 간 비교가 의미 있도록 하는 지역별 가격 배수.
     region_factor = {"11680": 1.35, "11650": 1.25, "11440": 0.85}.get(region_code, 1.0)
-    # Complexes vary by region so each district shows distinct 단지.
+    # 단지는 지역마다 다르게 구성하여 각 구가 서로 다른 단지를 보여주게 한다.
     complexes_by_region = {
         "11680": [("래미안대치팰리스", "대치동", 84.9, 12, 2015),
                   ("은마아파트", "대치동", 76.8, 5, 1979)],
@@ -117,7 +117,7 @@ def _mock_rows(region_code: str, deal_ym: str) -> list[dict]:
     complexes = complexes_by_region.get(region_code, complexes_by_region["11680"])
     rows: list[dict] = []
     for i, (apt, dong, area, floor, built) in enumerate(complexes):
-        # Deterministic price: area * per-m2 base * region factor + small variation.
+        # 결정론적 가격: 면적 * 제곱미터당 기준가 * 지역 배수 + 소폭 변동.
         price = int((area * 1500 + i * 3000 + int(month) * 100) * region_factor)
         day = 3 + i * 5
         rows.append(

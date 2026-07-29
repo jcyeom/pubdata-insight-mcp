@@ -1,8 +1,8 @@
-"""Lightweight observability: append each agent run to a JSONL trace log.
+"""경량 observability: 각 에이전트 실행을 JSONL 트레이스 로그에 append한다.
 
-Best-effort — logging failures never break a request. Each line captures the
-question, model, tool trajectory, timings, and answer so runs can be inspected
-after the fact (via ``/api/traces`` or the eval report).
+Best-effort — 로깅 실패가 요청을 깨뜨리지 않는다. 각 줄은 question, model,
+tool trajectory, timings, answer를 담아 나중에(``/api/traces`` 또는 eval
+report를 통해) 실행 내역을 조사할 수 있게 한다.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from .config import settings
 
 
 def record_run(question: str, result: dict) -> None:
-    """Append one agent run to the trace log. Never raises."""
+    """에이전트 실행 1건을 트레이스 로그에 append한다. 예외를 던지지 않는다."""
     try:
         settings.trace_log_path.parent.mkdir(parents=True, exist_ok=True)
         entry = {
@@ -33,7 +33,7 @@ def record_run(question: str, result: dict) -> None:
 
 
 def read_recent(limit: int = 20) -> list[dict]:
-    """Return the most recent trace entries (newest first)."""
+    """가장 최근 트레이스 항목들을 반환한다 (최신순)."""
     path = settings.trace_log_path
     if not path.exists():
         return []

@@ -1,4 +1,4 @@
-"""Deterministic ingest -> store -> query test using the mock connector (no network, no LLM)."""
+"""mock 커넥터를 사용한 결정론적 ingest -> store -> query 테스트 (네트워크·LLM 없음)."""
 import pytest
 
 from pubdata_mcp.config import settings
@@ -10,7 +10,7 @@ from pubdata_mcp.store import list_tables, load_rows, run_query, table_schema
 @pytest.fixture()
 def temp_db(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "duckdb_path", tmp_path / "test.duckdb")
-    monkeypatch.setattr(settings, "data_go_kr_key", "")  # force mock path
+    monkeypatch.setattr(settings, "data_go_kr_key", "")  # mock 경로 강제
     return settings.duckdb_path
 
 
@@ -23,12 +23,12 @@ def _ingest(region: str) -> None:
 def test_multi_region_ingest_is_idempotent(temp_db):
     _ingest("11680")
     _ingest("11650")
-    _ingest("11680")  # re-run should not duplicate
+    _ingest("11680")  # 재실행해도 중복되면 안 됨
 
     assert "apt_trade" in list_tables()
     q = sanitize("SELECT COUNT(*) c FROM apt_trade", 10)
     total = run_query(q, 10)["rows"][0][0]
-    assert total == 4  # 2 complexes per region x 2 regions
+    assert total == 4  # 지역당 2개 단지 x 지역 2곳
 
 
 def test_region_prices_differ(temp_db):
@@ -48,10 +48,10 @@ def test_schema_has_documented_columns(temp_db):
 
 
 def test_run_query_cannot_read_local_files(temp_db, tmp_path):
-    """Second line of defense: even SQL that bypasses sanitize cannot touch the disk.
+    """2차 방어선: sanitize를 우회한 SQL이라도 디스크는 건드릴 수 없어야 한다.
 
-    sanitize() rejects read_csv/glob by name, but the read-only connection must also
-    refuse them at the engine so a guard bug is not enough to leak files.
+    sanitize()는 read_csv/glob을 이름으로 걸러내지만, read-only 커넥션도 엔진
+    레벨에서 이를 거부해야 가드 하나의 버그만으로 파일이 유출되지 않는다.
     """
     _ingest("11680")
     secret = tmp_path / "secret.csv"
@@ -63,7 +63,7 @@ def test_run_query_cannot_read_local_files(temp_db, tmp_path):
 
 
 def test_table_schema_does_not_execute_injected_statement(temp_db):
-    """A quote in the table name must not break out of the PRAGMA identifier."""
+    """테이블명 안의 따옴표가 PRAGMA 식별자를 벗어나 튀어나오면 안 된다."""
     _ingest("11680")
     w = WeatherConnector()
     load_rows(w.dataset, w.fetch(region_code="11680", deal_ym="202406"))
@@ -72,12 +72,12 @@ def test_table_schema_does_not_execute_injected_statement(temp_db):
     try:
         cols = {c["name"] for c in table_schema(injected)}
     except Exception:
-        return  # rejecting outright is an acceptable outcome
+        return  # 아예 거부하는 것도 허용 가능한 결과
     assert "avg_wind_ms" not in cols, "injected PRAGMA leaked weather's schema"
 
 
 def test_weather_air_join_correlates_negatively(temp_db):
-    """Cross-domain: windy days have lower PM10 (negative correlation)."""
+    """도메인 간 교차: 바람이 강한 날은 PM10이 낮다 (음의 상관관계)."""
     for region in ("11680", "11650"):
         w = WeatherConnector()
         a = AirQualityConnector()
@@ -92,5 +92,5 @@ def test_weather_air_join_correlates_negatively(temp_db):
     )
     row = run_query(q, 10)["rows"][0]
     corr, n = row[0], row[1]
-    assert n == 56  # 28 days x 2 regions
-    assert corr < -0.8  # strong negative correlation by construction
+    assert n == 56  # 28일 x 지역 2곳
+    assert corr < -0.8  # 구성상 강한 음의 상관관계

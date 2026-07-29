@@ -1,4 +1,4 @@
-"""Tests for the MCP server tools' input validation (no LLM, no subprocess)."""
+"""MCP 서버 툴의 입력 검증에 대한 테스트 (LLM 없음, subprocess 없음)."""
 import pytest
 
 from pubdata_mcp.config import settings
@@ -29,10 +29,10 @@ def test_price_stats_rejects_unknown_table(seeded_db):
 
 
 def test_price_stats_rejects_injected_table(seeded_db):
-    """A quoted payload must be refused by the whitelist, not reach the SQL binder."""
+    """따옴표가 섞인 payload는 화이트리스트에서 거부되어야 하며, SQL 바인더까지 가면 안 된다."""
     res = price_stats(table='apt_trade" WHERE 1=0--', group_by="sigungu")
     assert "error" in res
-    # A binder/parser error means the payload was executed rather than rejected.
+    # 바인더/파서 에러가 났다는 것은 payload가 거부되지 않고 실행되었다는 뜻이다.
     assert "not found" in res["error"], f"payload reached DuckDB: {res['error']}"
 
 
@@ -60,7 +60,7 @@ def test_correlate_reports_missing_column(seeded_db):
 
 
 def test_correlate_reports_no_shared_join_key(seeded_db, monkeypatch):
-    """apt_trade shares region_code but not obs_date; a table with neither can't join."""
+    """apt_trade는 region_code는 공유하지만 obs_date는 아니다; 둘 다 없는 테이블은 조인할 수 없다."""
     from pubdata_mcp.store import duckdb_store
 
     with duckdb_store.connect() as conn:

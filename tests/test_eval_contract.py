@@ -1,11 +1,12 @@
-"""Contract tests binding the eval golden values to the mock data (no LLM).
+"""eval 골든값을 mock 데이터에 묶어두는 계약 테스트 (LLM 없음).
 
-`eval/cases.py` hard-codes expected numbers (e.g. 강남 평균 166556, 풍속·PM10 상관 -0.95)
-that are actually derived from the deterministic mock connectors. The eval itself needs
-Ollama, so a change to a mock price formula or a shared seed would break eval silently and
-only surface in a full agent run. These tests recompute the values the same way the agent's
-tools do and assert they still satisfy each case's `expect_values`, so drift fails fast and
-offline. They read the expectations straight from CASES to avoid a second source of truth.
+`eval/cases.py`는 기대 숫자(예: 강남 평균 166556, 풍속·PM10 상관 -0.95)를 하드코딩해
+두고 있지만, 실제로는 결정론적 mock 커넥터에서 파생된 값이다. eval 자체는 Ollama가
+필요하므로, mock 가격 산식이나 공유 시드가 바뀌면 eval이 조용히 깨지고 실 에이전트를
+전체로 돌려봐야만 드러난다. 이 테스트들은 에이전트의 툴과 같은 방식으로 값을 다시
+계산해 각 케이스의 `expect_values`를 여전히 만족하는지 확인함으로써, 드리프트가
+오프라인에서 빠르게 실패하도록 한다. 기대값은 별도의 진실 원천을 두지 않기 위해
+CASES에서 직접 읽는다.
 """
 import pytest
 
@@ -22,7 +23,7 @@ CASE_BY_ID = {c["id"]: c for c in CASES}
 
 @pytest.fixture()
 def seeded_db(tmp_path, monkeypatch):
-    """Seed every connector across the three demo regions, exactly like eval's _seed."""
+    """eval의 _seed와 완전히 동일하게, 데모 지역 세 곳에 걸쳐 모든 커넥터를 시딩한다."""
     monkeypatch.setattr(settings, "duckdb_path", tmp_path / "test.duckdb")
     monkeypatch.setattr(settings, "data_go_kr_key", "")
     for conn in CONNECTORS.values():

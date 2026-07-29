@@ -11,8 +11,8 @@ export default function CatalogView() {
   const [schemaLoading, setSchemaLoading] = useState(false);
   const [catalogText, setCatalogText] = useState("");
   const [showCatalog, setShowCatalog] = useState(false);
-  // Monotonic token: only the newest schema request may write state, so a slow
-  // response for a previously-clicked card can't land on top of the current one.
+  // 단조 증가 토큰. 가장 최신 스키마 요청만 state를 쓸 수 있으므로, 이전에
+  // 클릭한 카드의 느린 응답이 현재 카드 위에 덮어쓰지 못한다.
   const reqIdRef = useRef(0);
 
   useEffect(() => {
@@ -25,8 +25,8 @@ export default function CatalogView() {
   }, []);
 
   async function openSchema(name: string) {
-    // Bump first so any in-flight request (from a prior click) is invalidated,
-    // whether we're opening a new card or toggling the current one closed.
+    // 새 카드를 여는 것이든 현재 카드를 닫는 것이든, 먼저 토큰을 증가시켜서 진행 중인
+    // (이전 클릭에서 시작된) 요청을 무효화한다.
     const reqId = ++reqIdRef.current;
     if (selected === name) {
       setSelected(null);

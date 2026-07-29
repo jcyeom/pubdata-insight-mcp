@@ -1,7 +1,7 @@
-"""DuckDB data-mart access: load connector output and run read-only queries.
+"""DuckDB 데이터마트 접근: 커넥터 출력을 적재하고 read-only 쿼리를 실행한다.
 
-Implements the :class:`~pubdata_mcp.store.base.Store` contract. This module is the
-only place in the app that imports ``duckdb``.
+:class:`~pubdata_mcp.store.base.Store` 계약을 구현한다. 앱에서 ``duckdb``를
+import하는 곳은 이 모듈뿐이다.
 """
 from __future__ import annotations
 
@@ -16,12 +16,13 @@ from .base import ColumnInfo, QueryResult
 
 @contextmanager
 def connect(read_only: bool = False):
-    """Open the mart. Read-only connections also lose filesystem access.
+    """마트를 연다. read-only 커넥션은 파일시스템 접근 권한도 함께 잃는다.
 
-    ``read_only`` alone does not stop DuckDB's table functions (``read_csv``,
-    ``glob``, ...) from reading arbitrary local files, which matters because the
-    query path is driven by an LLM. ``enable_external_access`` closes that at the
-    engine, behind the name check in ``safe_sql.sanitize``.
+    ``read_only``만으로는 DuckDB의 테이블 함수(``read_csv``, ``glob`` 등)가
+    임의의 로컬 파일을 읽는 것을 막지 못하는데, 쿼리 경로가 LLM에 의해
+    구동되므로 이는 중요한 문제다. ``enable_external_access``가 엔진
+    수준에서 이를 차단하며, ``safe_sql.sanitize``의 이름 검사 뒤에 놓인
+    두 번째 방어선이다.
     """
     settings.ensure_dirs()
     config = {"enable_external_access": False} if read_only else {}
@@ -33,7 +34,7 @@ def connect(read_only: bool = False):
 
 
 def _quote_ident(name: str) -> str:
-    """Quote a SQL identifier, doubling embedded quotes so it cannot be escaped."""
+    """SQL 식별자를 quote한다. 내장된 quote는 두 배로 늘려 이스케이프를 막는다."""
     return '"' + name.replace('"', '""') + '"'
 
 
@@ -48,12 +49,12 @@ def _duck_type(sample_value) -> str:
 
 
 def load_rows(dataset: Dataset, rows: list[dict]) -> int:
-    """Idempotently load ``rows`` into ``dataset.name``. Returns row count written.
+    """``rows``를 ``dataset.name``에 idempotent하게 적재한다. 기록된 행 수를 반환한다.
 
-    The table is created if absent. When the dataset declares a ``partition_col``,
-    existing rows for the incoming partition values are deleted first, so re-running
-    ingest for one region replaces just that region and leaves other regions intact.
-    Without a partition column the table is fully replaced.
+    테이블이 없으면 새로 만든다. 데이터셋이 ``partition_col``을 선언한
+    경우, 들어오는 파티션 값에 해당하는 기존 행을 먼저 삭제하므로 한
+    지역에 대해 ingest를 재실행해도 그 지역만 교체되고 다른 지역은
+    그대로 남는다. 파티션 컬럼이 없으면 테이블 전체가 교체된다.
     """
     if not rows:
         return 0
@@ -85,9 +86,9 @@ def load_rows(dataset: Dataset, rows: list[dict]) -> int:
 
 
 def list_tables() -> list[str]:
-    # A read-only open fails if the file was never created (e.g. web server started
-    # before any ingest). Treat a missing mart as simply having no tables so the
-    # catalog endpoints degrade to "nothing loaded" instead of 500-ing.
+    # 파일이 한 번도 생성된 적 없으면(예: 어떤 ingest도 없이 웹 서버가 먼저 뜬 경우)
+    # read-only open이 실패한다. 마트가 없는 상태를 그냥 테이블이 없는 것으로 취급해,
+    # 카탈로그 엔드포인트가 500을 내는 대신 "아무것도 적재되지 않음"으로 degrade되게 한다.
     if not settings.duckdb_path.exists():
         return []
     with connect(read_only=True) as conn:
@@ -102,7 +103,7 @@ def table_schema(table: str) -> list[ColumnInfo]:
 
 
 def run_query(sql: str, max_rows: int) -> QueryResult:
-    """Execute a validated read-only SELECT and return columns + capped rows."""
+    """검증된 read-only SELECT를 실행하고 컬럼 + 상한이 적용된 행을 반환한다."""
     with connect(read_only=True) as conn:
         cur = conn.execute(sql)
         columns = [d[0] for d in cur.description]

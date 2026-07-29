@@ -1,7 +1,8 @@
-"""Tests for apt_trade's real data.go.kr path (_fetch_api), which the mock fallback hides.
+"""apt_trade가 실제 data.go.kr을 호출하는 경로(_fetch_api)에 대한 테스트. mock 폴백에
+가려져 평소엔 돌지 않는 코드다.
 
-httpx.get is monkeypatched to return canned XML, so XML parsing, the resultCode error
-gate, field normalization, and row skipping are verified without a network or API key.
+httpx.get을 monkeypatch로 미리 준비한 XML을 반환하도록 만들어, XML 파싱·resultCode
+에러 게이트·필드 정규화·행 스킵을 네트워크나 API 키 없이 검증한다.
 """
 from types import SimpleNamespace
 
@@ -21,7 +22,7 @@ def _xml(items: str, result_code: str = "000") -> str:
 
 @pytest.fixture()
 def api_key(monkeypatch):
-    """Force the API path instead of the mock fallback."""
+    """mock 폴백 대신 API 경로를 강제로 타게 한다."""
     monkeypatch.setattr(settings, "data_go_kr_key", "test-key")
 
 
@@ -44,10 +45,10 @@ def test_fetch_api_parses_and_normalizes_row(api_key, monkeypatch):
     rows = AptTradeConnector().fetch(region_code="11680", deal_ym="202406")
     assert len(rows) == 1
     r = rows[0]
-    assert r["price_manwon"] == 166556          # comma stripped, int
-    assert r["deal_date"] == "2024-06-03"       # month/day zero-padded
-    assert r["sigungu"] == "강남구"              # resolved from REGION_NAMES
-    assert r["area_m2"] == 84.9                  # float
+    assert r["price_manwon"] == 166556          # 콤마 제거, int로 변환
+    assert r["deal_date"] == "2024-06-03"       # 월/일 zero-padding
+    assert r["sigungu"] == "강남구"              # REGION_NAMES에서 해석
+    assert r["area_m2"] == 84.9                  # float로 변환
     assert r["floor"] == 12 and r["build_year"] == 2015
 
 

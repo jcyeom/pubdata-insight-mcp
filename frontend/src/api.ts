@@ -1,5 +1,5 @@
-// Tiny fetch wrappers. All paths are relative so the same code works behind the
-// Vite dev proxy (:5173 -> :8000) and when served by FastAPI in production.
+// 얇은 fetch 래퍼. 모든 경로는 상대경로이므로 Vite dev 프록시(:5173 -> :8000) 뒤에서나
+// 프로덕션에서 FastAPI가 직접 서빙할 때나 동일한 코드가 그대로 동작한다.
 
 async function handle<T>(res: Response): Promise<T> {
   if (!res.ok) {

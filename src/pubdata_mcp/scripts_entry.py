@@ -1,4 +1,4 @@
-"""Console-script entrypoints."""
+"""콘솔 스크립트 entrypoint들."""
 from __future__ import annotations
 
 import argparse

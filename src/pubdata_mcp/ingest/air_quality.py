@@ -1,9 +1,9 @@
-"""Connector for 대기질 일별 측정 — 지역/일 단위 PM10·PM2.5·O3.
+"""대기질 일별 측정 — 지역/일 단위 PM10·PM2.5·O3 커넥터.
 
-Mock-only for now (deterministic daily series), aligned by (obs_date,
-region_code) with the weather connector. PM10 is generated as inversely related
-to wind so the correlate tool surfaces a real negative correlation: 바람이 강한
-날일수록 미세먼지가 낮다. Real 에어코리아 API wiring is a documented follow-up.
+현재는 mock 전용(결정론적 일별 시계열)이며, weather 커넥터와 (obs_date,
+region_code) 기준으로 정렬된다. PM10은 풍속과 반비례하도록 생성하여 correlate
+툴이 실제 음의 상관관계를 보여주게 한다: 바람이 강한 날일수록 미세먼지가 낮다.
+실제 에어코리아 API 연동은 문서화된 후속 과제이다.
 """
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ def _mock_series(region_code: str, ym: str) -> list[dict]:
     year, month = ym[:4], ym[4:6]
     rows: list[dict] = []
     for d in range(1, DAYS + 1):
-        # Same wind shape as the weather connector, so the join correlates.
+        # weather 커넥터와 동일한 풍속 형태이므로 조인 시 상관관계가 나타난다.
         wind = 2.5 + 1.5 * math.sin(d / 2.0 + 1)
         pm10 = round(max(5.0, 70 - 12 * wind + 6 * math.sin(d / 5.0)), 1)
         pm25 = round(pm10 * 0.6, 1)

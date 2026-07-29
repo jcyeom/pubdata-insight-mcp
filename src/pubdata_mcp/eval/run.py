@@ -1,12 +1,13 @@
-"""Run the golden eval cases against the live agent and score them.
+"""골든 eval 케이스들을 실제 에이전트로 돌려 채점한다.
 
-Usage:
+사용법:
     uv run pubdata-eval
 
-Ensures the mart is seeded (mock data if empty), runs each case through the agent
-at temperature 0, scores answer-correctness / tool-trajectory / error-free, prints
-a summary table, and writes a JSON report to data/eval_report.json.
-Exit code is non-zero if any case fails (CI-friendly).
+마트에 데이터가 시드되어 있는지 확인하고(비어 있으면 mock 데이터로),
+각 케이스를 temperature 0에서 에이전트로 돌려 answer-correctness /
+tool-trajectory / error-free를 채점한 뒤, 요약 표를 출력하고
+data/eval_report.json에 JSON 리포트를 기록한다. 케이스가 하나라도
+실패하면 exit code가 0이 아니다(CI 친화적).
 """
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ _DIGITS = re.compile(r"[,\s]")
 
 
 def _norm(s: str) -> str:
-    """Strip commas/whitespace so '166,556' and '166556' compare equal."""
+    """콤마/공백을 제거해 '166,556'과 '166556'이 동일하게 비교되도록 한다."""
     return _DIGITS.sub("", s)
 
 
@@ -45,8 +46,8 @@ def _seed_if_empty() -> None:
 
 def _score(case: dict, result: dict) -> dict:
     answer_norm = _norm(result.get("answer", ""))
-    # Preserve call order (and drop duplicates) so the eval report's tools column
-    # reflects the actual trajectory rather than an arbitrary set ordering.
+    # 호출 순서를 보존하고(중복은 제거) eval 리포트의 tools 컬럼이 임의의 set
+    # 순서가 아니라 실제 trajectory를 반영하도록 한다.
     called = list(dict.fromkeys(t["tool"] for t in result.get("trace", [])))
 
     missing_values = [v for v in case.get("expect_values", []) if _norm(v) not in answer_norm]

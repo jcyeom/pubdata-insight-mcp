@@ -3,8 +3,8 @@ import { getJSON } from "../api.ts";
 import type { EvalCase, EvalResponse } from "../types.ts";
 
 function notes(c: EvalCase): string {
-  // Defensive: /api/eval spreads the on-disk report verbatim, so a hand-written or
-  // legacy file may omit array fields. Live reports from eval/run.py are complete.
+  // 방어적 처리: /api/eval은 디스크의 리포트를 그대로 펼치므로, 수기로 작성했거나
+  // 예전 형식의 파일은 배열 필드가 빠질 수 있다. eval/run.py가 만든 실제 리포트는 완전하다.
   const parts: string[] = [];
   if (c.missing_values?.length) parts.push(`missing values: ${c.missing_values.join(", ")}`);
   if (c.missing_tools?.length) parts.push(`missing tools: ${c.missing_tools.join(", ")}`);
