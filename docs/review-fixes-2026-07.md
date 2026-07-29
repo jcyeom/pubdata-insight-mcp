@@ -1,0 +1,183 @@
+# 코드리뷰 지적 5건 수정 결과 (2026-07-21)
+
+`/code-review`(high recall) 리뷰에서 발견된 5건을 수정하고, 각 건에 회귀 테스트를
+추가한 뒤 모듈 단위 + MCP 서브프로세스 E2E 파이프라인으로 검증한 기록.
+
+## 요약
+
+| # | 심각도 | 위치 | 결함 | 수정 |
+|---|--------|------|------|------|
+| 1 | 높음(보안픽스 무력화) | `server/safe_sql.py` | 주석 제거가 문자열 마스킹보다 먼저 raw SQL에 실행돼 리터럴 내 `--`/`/* */`를 주석으로 오인 → 실행 SQL 손상 | 리터럴 인식 단일 패스 스캐너로 `_strip_comments` 교체 |
+| 2 | 중간 | `views/CatalogView.tsx` | 스키마 fetch race — 이전 클릭의 느린 응답이 현재 카드 스키마를 덮어씀 | `useRef` 요청 토큰으로 최신 응답만 반영 |
+| 3 | 중간 | `web/app.py` `/api/eval` + `views/EvalView.tsx` | 엔드포인트가 임의 dict를 spread → `cases` 없는 리포트에서 Eval 탭 크래시 | 백엔드가 `cases: list`일 때만 `available:true`(계약 경계) + 프론트 `?? []` 방어 |
+| 4 | 낮음 | `web/app.py` | async 핸들러가 동기 DuckDB I/O를 직접 호출 → 이벤트 루프 블로킹 | 순수 동기 read-only 핸들러를 `def`로 전환(스레드풀 오프로드) |
+| 5 | 낮음 | `.github/workflows/ci.yml` | push 트리거가 feature 브랜치명 하드코딩 → 브랜치 변경 시 CI 침묵 | `on.push` 브랜치 allowlist 제거(모든 브랜치) |
+
+## 상세
+
+### #1 safe_sql — 리터럴 인식 주석 제거 (높음)
+
+**결함.** `sanitize()`는 `_strip_comments(sql)`을 raw SQL에 먼저 적용한 뒤에야
+문자열 리터럴을 마스킹했다. 정규식 `--[^\n]*` / `/\*.*?\*/`는 리터럴 내부를 구분하지
+못하므로, 값에 `--`가 든 정상 쿼리가 손상됐다.
+
+```
+query_sql("SELECT apt_name FROM apt_trade WHERE apt_name = 'A동 3--4'")
+  → _strip_comments가 '--4' 이후를 주석으로 제거
+  → 실행 SQL "…apt_name = 'A동 3" (미종료 문자열) → DuckDB 오류
+```
+
+직전 커밋 `1c89571`(P0-4)이 도입한 "리터럴을 데이터로 취급" 보호는 **검사용 복사본
+(`checked`)에만** 적용됐고, 실제 실행 body에는 이미 주석이 제거된 상태라 무력화됐다.
+
+**수정.** `_strip_comments`를 좌→우 단일 패스 스캐너로 교체. 단일 인용부호 문자열
+상태(`''` 이스케이프 포함)를 추적하며 **리터럴 밖에서만** `--`/`/* */`를 제거한다.
+불필요해진 `_COMMENT_LINE`/`_COMMENT_BLOCK` 정규식은 제거(dead code).
+
+- 리터럴 밖 실제 주석: 정상 제거 → 금칙 키워드가 주석 안에만 있으면 무시.
+- 리터럴 안의 `--`/`/*`: 그대로 보존 → 실행 SQL이 유효.
+- 리터럴 밖의 `;`(스택 구문)·금칙 키워드: 여전히 차단(회귀 방지 테스트 포함).
+
+### #2 CatalogView — fetch race 방어 (중간)
+
+**결함.** 카드 A 클릭 후(스키마 fetch A) 카드 B를 클릭하면(fetch B), A 응답이 B보다
+늦게 도착할 때 `setSchema(A)`가 마지막에 실행돼 `selected=B`인데 A의 컬럼이 표시됐다.
+응답 순서가 역전되면 잘못된 스키마가 **지속적으로** 남는다.
+
+**수정.** 단조 증가 `reqIdRef`(useRef) 토큰 도입. `openSchema` 진입 시 토큰을 증가시켜
+직전 in-flight 요청을 무효화하고, 응답을 반영하기 전 `reqId === reqIdRef.current`를
+확인한다. 카드 닫기(토글) 경로에서도 토큰을 증가시켜 대기 중 응답의 늦은 반영을 막는다.
+
+### #3 /api/eval 계약 + EvalView 방어 (중간)
+
+**결함.** `/api/eval`은 비-dict만 걸러내고 유효한 dict는 그대로 spread했다. 손으로
+작성했거나 구버전 `eval_report.json`이 `cases` 키를 빠뜨리면 `{available:true, …}`를
+반환 → 프론트 `report.cases.map`이 `undefined.map` TypeError → Eval 탭 렌더 실패.
+
+**수정(올바른 고도).** 계약 경계인 엔드포인트에서 `isinstance(data.get("cases"), list)`
+까지 확인해, 렌더 가능한 EvalReport 형태일 때만 `available:true`. 아니면 "eval 먼저
+실행" 프롬프트로 degrade. 프론트는 belt-and-suspenders로 `(report.cases ?? [])`.
+
+### #4 web 핸들러 이벤트 루프 블로킹 (낮음)
+
+**결함.** `/api/datasets`, `/api/datasets/{table}/schema`, `/api/catalog`,
+`/api/eval`, `/api/traces`, `/api/health`가 `async def`이면서 내부에서 동기 DuckDB
+커넥션/쿼리·파일 I/O를 직접 호출 → 단일 이벤트 루프가 블로킹돼 동시 `/api/ask` 등이 대기.
+
+**수정.** 순수 동기 read-only 핸들러를 `def`로 전환. Starlette가 sync 핸들러를
+스레드풀에서 실행하므로 이벤트 루프를 막지 않는다. 에이전트 코루틴을 await하는
+`/api/ask`만 `async def` 유지.
+
+### #5 CI push 브랜치 하드코딩 (낮음)
+
+**결함.** `on.push.branches: [main, verification-hardening]` — feature 브랜치명이
+박혀 있어 다른 브랜치로 작업이 옮겨가면 push CI가 조용히 실행되지 않는다(PR만 트리거).
+
+**수정.** `on.push` 브랜치 allowlist 제거 → 모든 push·PR에서 실행. concurrency 취소
+설정은 유지.
+
+## 추가된 테스트
+
+**백엔드 (`tests/`)**
+- `test_safe_sql.py` (+6): 리터럴 내 `--` 보존·인용부호 균형, 리터럴 내 `/* */` 보존,
+  실제 주석 제거, 주석 안 금칙 키워드 무시, 리터럴 뒤 스택 구문은 여전히 차단.
+- `test_web_api.py` (+2): `cases` 없는 dict → `available:false`, `cases` 비-리스트 → `available:false`.
+
+**프론트엔드 (`frontend/src/views/`)**
+- `CatalogView.test.tsx` K8: deferred promise로 응답 순서를 역전시켜, 이전 카드의 stale
+  스키마 응답이 무시되는지 검증.
+- `EvalView.test.tsx` E7: `available:true`인데 `cases` 누락 시 크래시 없이 요약만 렌더.
+
+## 검증 결과
+
+| 대상 | 명령 | 결과 |
+|------|------|------|
+| 백엔드 (모듈 + integration/MCP 서브프로세스 E2E) | `pytest -q` (integration 포함) | **94 passed** |
+| 프론트엔드 타입 | `tsc --noEmit` | **통과** |
+| 프론트엔드 유닛/컴포넌트 | `vitest run` | **28 passed** (5 파일) |
+| safe_sql 표적 동작 | 스탠드얼론 스크립트 | 리터럴 보존·주석 제거·스택 차단 모두 OK |
+
+- integration 테스트(`test_mcp_integration.py`)가 MCP 서버를 subprocess로 띄우고
+  stdio 툴콜을 돌리는 end-to-end 경로를 커버 → 파이프라인 `ingest → DuckDB → MCP
+  server → 툴` 구간을 오프라인(mock) 검증.
+- Ollama가 필요한 에이전트 전체 루프(`pubdata-eval`, `/api/ask`)는 이 환경/CI 범위 밖
+  (프로젝트 정책상 제외). 해당 계약은 `test_eval_contract.py`가 오프라인 고정.
+- `ruff`는 이 환경 미설치라 lint는 미실행(도구 부재).
+
+## 변경 파일
+
+```
+.github/workflows/ci.yml                |  4 ++-
+frontend/src/views/CatalogView.tsx      | 16 +++-   frontend/src/views/CatalogView.test.tsx | 39 +++
+frontend/src/views/EvalView.tsx         |  2 +-    frontend/src/views/EvalView.test.tsx    | 15 +++
+src/pubdata_mcp/server/safe_sql.py      | 54 +++++   tests/test_safe_sql.py                  | 42 +++
+src/pubdata_mcp/web/app.py              | 28 ++++    tests/test_web_api.py                   | 23 +++
+```
+
+---
+
+# 2차 수정 (2026-07-22): safe_sql 큰따옴표 식별자 미인식
+
+1차 수정 직후 재리뷰(`/code-review` high recall)에서, `safe_sql`의 문자열 추적이
+**홑따옴표(`'…'`)만** 인식하고 **큰따옴표 식별자(`"…"`)를 구분하지 않는** 동일 근원의
+결함 2건이 추가로 드러났다. 둘 다 재현 검증했다.
+
+## 결함 (동일 근원, 두 발현)
+
+### #A 가드 우회 (높음) — 검증됨
+
+```
+sanitize("SELECT \"x'y\" AS c ; DROP TABLE t WHERE z='a'", 100)  → 우회 통과(수정 전)
+```
+
+`sanitize`는 구조 검사를 위해 `checked = _STRING_LIT.sub(" ", body)`로 문자열을
+공백 마스킹했다. `_STRING_LIT`은 `'…'`만 인식하므로, 큰따옴표 식별자 `"x'y"` **안의**
+`'`를 문자열 시작으로 오인 → 뒤의 `z='a'`의 `'`와 짝지어 `' ; DROP TABLE t WHERE z='`
+구간을 통째로 마스킹했다. 그 결과 `checked`에서 `;`와 `DROP`이 사라져 **stacked-statement
+검사와 forbidden-keyword 검사 둘 다 통과**, 반환 쿼리에는 `; DROP TABLE t`가 그대로 남았다.
+
+read-only 커넥션이 실제 DROP은 막지만, 모듈 독트린("실행 *전에* 거부하며 커넥션 플래그에만
+의존하지 않는다")이 깨진 **방어심층 우회**다. read-only가 허용하는 일부 연산을 밀어넣을
+여지도 생긴다.
+
+### #B 쿼리 손상 (중간) — 검증됨
+
+```
+sanitize('SELECT 1 FROM t WHERE "col--x" = 1', 100)  → 'SELECT 1 FROM t WHERE "col LIMIT 100'(수정 전)
+```
+
+`_strip_comments` 스캐너가 큰따옴표 식별자를 인식하지 않아, 식별자 `"col--x"` 안의 `--`를
+라인 주석으로 처리해 이후를 삭제 → 미종료 식별자로 DuckDB 오류. 1차 수정이 홑따옴표
+리터럴의 동일 결함은 고쳤지만 식별자에는 같은 blindness가 남아 있었다.
+
+## 수정 (올바른 고도 — 근원 일반화)
+
+문자열 추적을 `'…'`와 `"…"` **양쪽**으로 확장. 특수 케이스를 덧대지 않고 스캐너/마스킹의
+"인용 영역" 개념 자체를 일반화했다.
+
+- **마스킹** `_STRING_LIT` → `_QUOTED`: `'(?:[^']|'')*'` **또는** `"(?:[^"]|"")*"`
+  (각각 `''`/`""` 이스케이프)를 좌→우로 매칭. 식별자를 통째로 소비하므로 내부 `'`가
+  따옴표 짝을 깨뜨리지 못한다. 부수 효과로 `"drop"`·`"select"` 같은 **키워드형 인용
+  식별자를 데이터로 허용**(기존 false-positive 거부 개선).
+- **주석 제거** `_strip_comments`: `in_ident`(큰따옴표, `""` 이스케이프) 상태 추가.
+  `in_string`과 상호배타. 식별자 안의 `--`/`/* */`는 보존.
+
+## 추가된 테스트 (`tests/test_safe_sql.py` +6)
+
+- `test_quote_in_double_quoted_identifier_does_not_hide_stacked_statement` — #A 보안 회귀.
+- `test_paired_quotes_across_two_identifiers_does_not_hide_keyword` — 식별자 2개로 짝지어 키워드 숨기기 차단.
+- `test_double_dash_inside_quoted_identifier_is_preserved` / `..._block_comment_..._preserved` — #B.
+- `test_quoted_identifier_matching_a_keyword_is_allowed` — 인용 식별자=데이터.
+- `test_escaped_double_quote_identifier_is_handled` — `""` 이스케이프.
+
+## 검증
+
+| 항목 | 결과 |
+|------|------|
+| 표적 검증(우회 3종 REJECT / 손상 2종 PASS·intact / 인용식별자 2종 PASS / 기존 회귀 5종) | 12/12 OK |
+| 인접 엣지(문자열 내 `"` 데이터, 불균형 따옴표가 `;` 못 숨김, 빈 식별자) | 3/3 OK |
+| `pytest -q` (모듈 + integration/MCP 서브프로세스 E2E) | **100 passed** (safe_sql 36) |
+
+**불변식 재확립**: 인용 영역(문자열·식별자) 밖의 `;`·금칙 키워드·file-func는 여전히 전부
+차단. 불균형 따옴표는 아무것도 마스킹하지 않으므로 `;`를 숨길 수 없다(무매칭 → 원본 노출 →
+거부).
