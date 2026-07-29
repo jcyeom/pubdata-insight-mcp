@@ -312,8 +312,11 @@ run_query(sql, max_rows) -> QueryResult  # 읽기
 | 프론트엔드 | `cd frontend && npm run test` | **28 passed** (5 files) |
 | 타입체크 | `cd frontend && npm run typecheck` | exit 0 |
 
-CI(`.github/workflows/ci.yml`)가 push/PR마다 pytest(integration 포함)와 프론트엔드
-`tsc`/`vitest`를 돌립니다.
+CI(`.github/workflows/ci.yml`)가 **PR마다, 그리고 main 푸시마다** pytest(integration 포함)와
+프론트엔드 `tsc`/`vitest`를 돌립니다. `push` 트리거를 `main`으로 좁힌 것은 의도적입니다 —
+필터를 빼면 PR 브랜치 push 하나에 push/pull_request 두 이벤트가 걸리는데, concurrency 그룹이
+`github.ref` 기준이라(`refs/heads/*` vs `refs/pull/N/merge`) 서로 다른 그룹에 들어가 중복
+제거가 되지 않습니다. 대가로 **PR을 열지 않은 브랜치는 CI가 돌지 않습니다.**
 
 `pubdata-eval`은 Ollama가 필요해 **CI에서 제외**됩니다. 대신 `tests/test_eval_contract.py`가
 eval 골든값을 오프라인에서 고정하므로, 기대값이 흔들리면 CI가 잡습니다.

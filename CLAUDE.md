@@ -20,8 +20,9 @@ uv run pytest tests/test_safe_sql.py::test_stacked_statements_rejected  # 단일
 uv run pubdata-eval        # 골든 eval 실행 (실패 시 exit 1, Ollama 필요 — 로컬/수동)
 ```
 
-CI(`.github/workflows/ci.yml`)는 push/PR마다 `pytest`(integration 포함)와 프론트엔드
-`tsc`/`vitest`를 돕니다. `pubdata-eval`은 Ollama가 필요해 CI에서 제외되며, 대신
+CI(`.github/workflows/ci.yml`)는 **PR마다, 그리고 main 푸시마다** `pytest`(integration 포함)와
+프론트엔드 `tsc`/`vitest`를 돕니다. 기능 브랜치는 PR을 열어야 CI가 돕니다 — `push` 트리거를
+`main`으로 좁혀야 PR 브랜치에서 push/pull_request 두 이벤트가 중복 실행되지 않습니다. `pubdata-eval`은 Ollama가 필요해 CI에서 제외되며, 대신
 `tests/test_eval_contract.py`가 eval 골든값을 오프라인에서 고정합니다.
 
 콘솔 스크립트 (모두 `[project.scripts]`에 정의, `scripts_entry`/각 모듈의 `main()`):

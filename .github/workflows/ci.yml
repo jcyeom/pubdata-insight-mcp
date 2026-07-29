@@ -1,13 +1,23 @@
 name: CI
 
-# Run on every pushed branch and every PR. Avoid pinning a feature-branch name
-# here: a hardcoded allowlist silently stops running CI on push once work moves
-# to a differently-named branch.
+# Feature-branch work is covered by `pull_request`; `push` only guards main.
+#
+# Do NOT add feature branches to the push filter, and do not drop the filter
+# entirely. An unfiltered `push` alongside `pull_request` fires BOTH events for
+# every push to a PR branch, and the concurrency group below cannot dedupe them:
+# github.ref is `refs/heads/<branch>` for the push event but `refs/pull/N/merge`
+# for the PR event, so they land in different groups and both matrices run in
+# full. An unfiltered `push` also burns a run on every tag.
+#
+# Tradeoff: a branch pushed without an open PR gets no CI. Open the PR early.
 on:
   push:
+    branches: [main]
   pull_request:
 
-# Cancel superseded runs on the same ref to save minutes.
+# Cancel superseded runs on the same ref to save minutes. Within a single event
+# type github.ref is stable per branch / per PR, so successive pushes cancel the
+# older run as intended.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
