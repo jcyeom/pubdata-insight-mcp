@@ -1,4 +1,8 @@
-"""DuckDB data-mart access: load connector output and run read-only queries."""
+"""DuckDB data-mart access: load connector output and run read-only queries.
+
+Implements the :class:`~pubdata_mcp.store.base.Store` contract. This module is the
+only place in the app that imports ``duckdb``.
+"""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -7,6 +11,7 @@ import duckdb
 
 from ..config import settings
 from ..ingest.base import Dataset
+from .base import ColumnInfo, QueryResult
 
 
 @contextmanager
@@ -90,13 +95,13 @@ def list_tables() -> list[str]:
     return [r[0] for r in rows]
 
 
-def table_schema(table: str) -> list[dict]:
+def table_schema(table: str) -> list[ColumnInfo]:
     with connect(read_only=True) as conn:
         rows = conn.execute(f"PRAGMA table_info({_quote_ident(table)})").fetchall()
     return [{"name": r[1], "type": r[2]} for r in rows]
 
 
-def run_query(sql: str, max_rows: int) -> dict:
+def run_query(sql: str, max_rows: int) -> QueryResult:
     """Execute a validated read-only SELECT and return columns + capped rows."""
     with connect(read_only=True) as conn:
         cur = conn.execute(sql)
