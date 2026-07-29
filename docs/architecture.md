@@ -1,10 +1,20 @@
 # 현재 사용 구조 (아키텍처)
 
-작성일: 2026-07-29 · 기준 커밋: `9462ce3` + 미커밋 변경분(SQL 가드 보강, 스토어 인터페이스 추출)
+작성일: 2026-07-29 · 기준 커밋: `ec0df2b` + 주석 한글화 변경분
 
 이 문서는 **지금 코드가 실제로 어떻게 돌아가는지**를 기록합니다. 향후 계획은 마지막 절에만
-있고, 명시적으로 "제안"이라고 표시했습니다. 설계 의도는 `CLAUDE.md`, 프론트엔드 세부는
-`docs/frontend-design.md`, 검증 전략은 `docs/verification-plan.md`를 참조하세요.
+있고, 명시적으로 "제안"이라고 표시했습니다.
+
+| 알고 싶은 것 | 문서 |
+|---|---|
+| 설계 의도·컨벤션 | `CLAUDE.md` |
+| 런타임 구조 (이 문서) | `docs/architecture.md` |
+| 프론트엔드 세부 설계 | `docs/frontend-design.md` |
+| 검증 전략 | `docs/verification-plan.md` |
+| 과거 리뷰 수정 기록 | `docs/review-fixes-2026-07.md` |
+| 주석 한글화·최종 점검 기록 | `docs/comment-localization-2026-07.md` |
+
+코드 주석과 독스트링은 전부 한국어입니다. 작성 규약은 `CLAUDE.md`의 Conventions 절에 있습니다.
 
 ---
 
@@ -311,6 +321,11 @@ run_query(sql, max_rows) -> QueryResult  # 읽기
 | Python | `uv run pytest` | **121 passed** (4.1s) |
 | 프론트엔드 | `cd frontend && npm run test` | **28 passed** (5 files) |
 | 타입체크 | `cd frontend && npm run typecheck` | exit 0 |
+| 프론트 빌드 | `cd frontend && npm run build` | 성공 (148.62 kB, gzip 48.11 kB) |
+| 파이프라인 스모크 | ingest → MCP stdio → 웹 API 실제 실행 | 22/22 통과 |
+
+스모크 점검의 세부 항목과 Ollama 미실행으로 검증하지 못한 범위는
+`docs/comment-localization-2026-07.md` §4를 참조하세요.
 
 CI(`.github/workflows/ci.yml`)가 **PR마다, 그리고 main 푸시마다** pytest(integration 포함)와
 프론트엔드 `tsc`/`vitest`를 돌립니다. `push` 트리거를 `main`으로 좁힌 것은 의도적입니다 —

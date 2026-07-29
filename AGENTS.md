@@ -55,11 +55,18 @@
 
 ### Testing Requirements
 - `uv run pytest` — Ollama 없이 통과해야 합니다 (SQL 가드/파이프라인/관측성/eval 스코어링).
-- `uv run pubdata-eval` — Ollama가 필요합니다. 에이전트 품질 회귀 검증이며 CI 연동 대상.
+- `uv run pubdata-eval` — Ollama가 필요합니다. 에이전트 품질 회귀 검증이며, Ollama를 띄울 수 없어
+  **CI에서는 제외**됩니다. 대신 `tests/test_eval_contract.py`가 골든값을 오프라인에서 고정합니다.
 - Lint: `ruff check` (설정 파일은 아직 없음).
-- 프론트엔드: `cd frontend && npm run build` (타입체크 포함).
+- 프론트엔드: `cd frontend && npm run build` (타입체크 포함), `npm run test` (vitest).
+- CI(`.github/workflows/ci.yml`): PR마다, 그리고 main 푸시마다 위 pytest와 프론트엔드
+  `tsc`/`vitest`를 돌립니다. 기능 브랜치는 PR을 열어야 CI가 돕니다.
 
 ### Common Patterns
+- **주석·독스트링은 한국어**입니다 (Python·TypeScript 공통, 테스트 포함). 평서형 기술문,
+  이모지·아이콘 없음, 기술 용어와 코드 식별자는 영문 유지. 상세 규약과 예외 목록은
+  `CLAUDE.md`의 Conventions 절을 보세요 — 특히 `SYSTEM_PROMPT`·에러 메시지·`CASES`처럼
+  **주석처럼 보이지만 동작에 영향을 주는 값**은 건드리면 안 됩니다.
 - 모든 모듈이 `from __future__ import annotations`로 시작합니다.
 - 데이터 산출물은 전부 `data/` 아래. 경로는 `config.py`의 `settings`에서만 가져옵니다.
 - 에이전트가 참조하는 테이블/컬럼명은 **절대 임의 생성 금지** (예: `district` 아님 `sigungu`).

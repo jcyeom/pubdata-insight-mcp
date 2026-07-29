@@ -105,3 +105,14 @@ Lint은 `ruff check` (프로젝트 메모리 기준; 설정 파일은 아직 없
   시스템 프롬프트(`agent.py`)와 `describe_schema` 툴이 이를 강제하도록 설계됨.
 - 커넥터/스토어에서 SQL 식별자를 문자열 보간할 때는 반드시 라이브 스키마 화이트리스트로 검증한 뒤
   사용 (`server/app.py`의 `correlate`, `price_stats` 참고).
+- **주석과 독스트링은 한국어로 씁니다** (Python·TypeScript 공통, 테스트 포함). 평서형 기술문
+  ("~한다", "~이다")을 쓰고 이모지·아이콘은 넣지 않습니다. 기술 용어와 코드 식별자는 영문 그대로
+  둡니다 (`read-only`, `idempotent`, `partition_col`, `sigungu` 등) — 억지로 번역하지 마세요.
+  주석은 "무엇을"이 아니라 **"왜"**를 적습니다. 특히 회귀 테스트 독스트링에는 과거에 무엇이
+  깨졌는지를 남기세요.
+- 다음은 주석이 아니라 **동작에 영향을 주는 값**이므로 번역·수정 대상이 아닙니다:
+  `agent.py`의 `SYSTEM_PROMPT`(LLM 프롬프트), `UnsafeSQLError(...)`의 에러 메시지(테스트가 참조),
+  `eval/cases.py`의 `CASES` 값(채점 기준), `Dataset`의 `title`/`description`/`columns`(MCP 카탈로그로 노출).
+- 예외: `@mcp.tool()` 독스트링은 한국어로 쓰되 **테이블·컬럼·툴 이름은 영문 그대로** 유지합니다.
+  이 독스트링은 `_mcp_tools_to_ollama`를 거쳐 그대로 LLM에게 전달되는 툴 설명이라, 식별자가
+  모델이 잡는 앵커 토큰입니다.
