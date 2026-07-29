@@ -31,8 +31,13 @@ class AskRequest(BaseModel):
     question: str
 
 
+# NOTE: the read-only endpoints below are declared as plain ``def`` (not
+# ``async def``) on purpose. Their bodies do synchronous, blocking DuckDB / file
+# I/O; Starlette runs sync handlers in a threadpool, so this work never blocks the
+# event loop (and thus never stalls a concurrent /api/ask). Only ``ask`` is async
+# because it awaits the agent coroutine.
 @app.get("/api/health")
-async def health() -> dict:
+def health() -> dict:
     return {"status": "ok", "model": settings.ollama_model, "ollama": settings.ollama_host}
 
 
@@ -42,31 +47,31 @@ async def ask(req: AskRequest) -> dict:
 
 
 @app.get("/api/traces")
-async def traces(limit: int = 20) -> dict:
+def traces(limit: int = 20) -> dict:
     """Recent agent runs from the observability log (newest first)."""
     return {"runs": read_recent(limit)}
 
 
 @app.get("/api/datasets")
-async def datasets() -> list[dict]:
+def datasets() -> list[dict]:
     """Dataset catalog: name, title, description, and whether it is loaded."""
     return catalog.list_datasets()
 
 
 @app.get("/api/datasets/{table}/schema")
-async def dataset_schema(table: str) -> dict:
+def dataset_schema(table: str) -> dict:
     """Column names, types, and descriptions for a table."""
     return catalog.describe_schema(table)
 
 
 @app.get("/api/catalog")
-async def catalog_text() -> dict:
+def catalog_text() -> dict:
     """Human-readable catalog of all datasets."""
     return {"text": catalog.catalog_text()}
 
 
 @app.get("/api/eval")
-async def eval_report() -> dict:
+def eval_report() -> dict:
     """Latest eval report written by `pubdata-eval` (data/eval_report.json).
 
     Returns ``{"available": false}`` when the report is missing or unreadable so
@@ -79,9 +84,12 @@ async def eval_report() -> dict:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return {"available": False}
-    # Guard against a valid-but-non-object report (e.g. a bare list/number) so the
-    # spread below can't raise, and drop any stray "available" key from the file.
-    if not isinstance(data, dict):
+    # Only advertise ``available: true`` for a report that actually matches the
+    # EvalReport shape the UI renders. Guarding at this boundary keeps the
+    # contract "available ⟹ cases is a list" so the frontend can map over it
+    # without a runtime crash. A bare list/number or a dict missing ``cases``
+    # (hand-written or legacy file) degrades to the "run eval first" prompt.
+    if not isinstance(data, dict) or not isinstance(data.get("cases"), list):
         return {"available": False}
     data.pop("available", None)
     return {"available": True, **data}
@@ -111,7 +119,7 @@ line-height:1.6;color-scheme:light dark}code{background:#8883;padding:.1rem .35r
 </body></html>"""
 
     @app.get("/", response_class=HTMLResponse)
-    async def index() -> str:
+    def index() -> str:
         return _HINT_HTML
 
 

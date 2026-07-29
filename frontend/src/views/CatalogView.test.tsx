@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import CatalogView from "./CatalogView.tsx";
 import { getJSON } from "../api.ts";
 import type { DatasetInfo, SchemaResponse } from "../types.ts";
@@ -99,5 +99,42 @@ describe("CatalogView", () => {
     routeGet({ reject: "HTTP 500: boom" });
     render(<CatalogView />);
     expect(await screen.findByText(/오류:.*HTTP 500/)).toBeInTheDocument();
+  });
+
+  // K8 — schema fetch race: a slow response for a previously-clicked card must
+  // not overwrite the schema of the card the user is now looking at.
+  it("ignores a stale schema response from a previously-clicked card", async () => {
+    const WEATHER_SCHEMA: SchemaResponse = {
+      table: "weather",
+      columns: [{ name: "avg_wind_ms", type: "DOUBLE", description: "풍속" }],
+    };
+    // Schema requests return controllable deferred promises, keyed by path, so
+    // the test can resolve them out of click order.
+    const resolvers: Record<string, (v: unknown) => void> = {};
+    mockGet.mockImplementation((path: string) => {
+      if (path === "/api/datasets") return Promise.resolve(DATASETS);
+      if (path === "/api/catalog") return Promise.resolve({ text: "# pubdata catalog" });
+      return new Promise((resolve) => {
+        resolvers[path] = resolve;
+      });
+    });
+
+    render(<CatalogView />);
+    // Click apt_trade (this request will resolve LAST — it is the stale one).
+    fireEvent.click(await screen.findByText("아파트 실거래가"));
+    // Then click weather (the current selection; resolves FIRST).
+    fireEvent.click(screen.getByText("기상"));
+
+    await act(async () => {
+      resolvers["/api/datasets/weather/schema"](WEATHER_SCHEMA);
+    });
+    expect(await screen.findByText("avg_wind_ms")).toBeInTheDocument();
+
+    // The stale apt_trade response now lands — it must be discarded.
+    await act(async () => {
+      resolvers["/api/datasets/apt_trade/schema"](SCHEMA);
+    });
+    expect(screen.getByText("avg_wind_ms")).toBeInTheDocument();
+    expect(screen.queryByText("price_manwon")).not.toBeInTheDocument();
   });
 });

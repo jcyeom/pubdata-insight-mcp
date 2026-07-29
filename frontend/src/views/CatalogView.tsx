@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getJSON } from "../api.ts";
 import type { CatalogText, DatasetInfo, SchemaResponse } from "../types.ts";
 import { isSchemaOk } from "../types.ts";
@@ -11,6 +11,9 @@ export default function CatalogView() {
   const [schemaLoading, setSchemaLoading] = useState(false);
   const [catalogText, setCatalogText] = useState("");
   const [showCatalog, setShowCatalog] = useState(false);
+  // Monotonic token: only the newest schema request may write state, so a slow
+  // response for a previously-clicked card can't land on top of the current one.
+  const reqIdRef = useRef(0);
 
   useEffect(() => {
     getJSON<DatasetInfo[]>("/api/datasets")
@@ -22,20 +25,25 @@ export default function CatalogView() {
   }, []);
 
   async function openSchema(name: string) {
+    // Bump first so any in-flight request (from a prior click) is invalidated,
+    // whether we're opening a new card or toggling the current one closed.
+    const reqId = ++reqIdRef.current;
     if (selected === name) {
       setSelected(null);
       setSchema(null);
+      setSchemaLoading(false);
       return;
     }
     setSelected(name);
     setSchema(null);
     setSchemaLoading(true);
     try {
-      setSchema(await getJSON<SchemaResponse>(`/api/datasets/${name}/schema`));
+      const res = await getJSON<SchemaResponse>(`/api/datasets/${name}/schema`);
+      if (reqId === reqIdRef.current) setSchema(res);
     } catch (e) {
-      setSchema({ error: String(e) });
+      if (reqId === reqIdRef.current) setSchema({ error: String(e) });
     } finally {
-      setSchemaLoading(false);
+      if (reqId === reqIdRef.current) setSchemaLoading(false);
     }
   }
 

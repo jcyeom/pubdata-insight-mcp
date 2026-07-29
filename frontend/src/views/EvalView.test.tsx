@@ -101,4 +101,19 @@ describe("EvalView", () => {
     render(<EvalView />);
     expect(await screen.findByText(/오류:.*HTTP 500/)).toBeInTheDocument();
   });
+
+  // E7 — defensive: an available report that omits `cases` must not crash the tab.
+  // The backend now guards this, but the view stays resilient to a bad payload.
+  it("renders without crashing when cases is missing", async () => {
+    mockGet.mockResolvedValue({
+      available: true,
+      model: "qwen2.5:7b",
+      passed: 0,
+      total: 0,
+    });
+    render(<EvalView />);
+    // Summary still renders; no row and no thrown error.
+    expect(await screen.findByText("0/0")).toBeInTheDocument();
+    expect(screen.getByText("case")).toBeInTheDocument();
+  });
 });

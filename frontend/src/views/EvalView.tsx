@@ -54,7 +54,7 @@ export default function EvalView() {
             </tr>
           </thead>
           <tbody>
-            {report.cases.map((c) => (
+            {(report.cases ?? []).map((c) => (
               <tr key={c.id}>
                 <td className="mono">{c.id}</td>
                 <td>

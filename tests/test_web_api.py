@@ -147,3 +147,26 @@ def test_index_serves_build_hint_when_dist_absent(tmp_path, monkeypatch):
 def test_eval_non_object_json_is_unavailable(seeded_client):
     (settings.duckdb_path.parent / "eval_report.json").write_text("[1, 2, 3]", encoding="utf-8")
     assert seeded_client.get("/api/eval").json() == {"available": False}
+
+
+# --- eval contract: available:true must imply a renderable EvalReport (cases list) ---
+def test_eval_dict_without_cases_is_unavailable(seeded_client):
+    """A dict report missing the ``cases`` list must not be advertised available.
+
+    The frontend maps over ``cases``; advertising ``available: true`` for a
+    hand-written/legacy file that omits it would crash the Eval tab. The endpoint
+    is the contract boundary, so it degrades to the "run eval first" prompt.
+    """
+    (settings.duckdb_path.parent / "eval_report.json").write_text(
+        json.dumps({"model": "m", "passed": 3, "total": 4}), encoding="utf-8"
+    )
+    assert seeded_client.get("/api/eval").json() == {"available": False}
+
+
+def test_eval_dict_with_non_list_cases_is_unavailable(seeded_client):
+    """`cases` present but not a list is still an invalid report shape."""
+    (settings.duckdb_path.parent / "eval_report.json").write_text(
+        json.dumps({"model": "m", "passed": 0, "total": 0, "cases": "oops"}),
+        encoding="utf-8",
+    )
+    assert seeded_client.get("/api/eval").json() == {"available": False}
