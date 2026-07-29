@@ -6,6 +6,9 @@ data/
 *.duckdb
 *.duckdb.wal
 .pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
 dist/
 build/
 *.egg-info/
