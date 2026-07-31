@@ -63,10 +63,13 @@ def test_file_access_functions_rejected(sql):
     parquet_* 메타데이터 함수들도 `duckdb_functions()`로 확인하면 전부 로컬 경로를
     VARCHAR로 받는다. query()는 파일 함수가 아니라 인용 문자열 하나를 SQL로
     실행하는 테이블 함수인데, 그 문자열이 checked/idents 두 사본 모두에서 인용
-    구간으로 마스킹되기 때문에 안에 read_csv(...)나 금칙 키워드를 숨겨 FORBIDDEN·
-    _FILE_FUNC 검사를 통째로 우회할 수 있다 — 실제로
-    ``query('SELECT * FROM read_csv(''/etc/hosts'')')``가 read-only 커넥션에서도
-    파일을 읽어내는 것을 확인했다.
+    구간으로 마스킹되기 때문에 안에 read_csv(...)나 금칙 키워드를 숨기면 FORBIDDEN·
+    _FILE_FUNC 검사는 그 내용을 전혀 보지 못하고 통째로 우회당한다 — 이 정적 가드
+    선에서는 회피 가능하다는 뜻이다. 다만 sandbox 탈출은 아니다: 실행 자체는
+    `duckdb_store.connect(read_only=True)`가 여는 `enable_external_access=False`
+    커넥션에서 여전히 `PermissionException`으로 막힌다 (직접 재현 확인). 즉
+    parquet_metadata류와 같은 부류의 결함 — 가드가 실행 *전에* 거부하지 못하는
+    구멍 — 이며, 엔진 플래그 방어선은 살아 있다.
     """
     with pytest.raises(UnsafeSQLError):
         sanitize(sql, 100)
