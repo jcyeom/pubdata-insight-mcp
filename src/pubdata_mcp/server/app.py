@@ -13,6 +13,7 @@ from mcp.server.fastmcp import FastMCP
 
 from .. import catalog
 from ..config import settings
+from ..sql_ident import quote_ident
 from ..store import duckdb_store
 from .safe_sql import UnsafeSQLError, sanitize
 
@@ -62,10 +63,11 @@ def price_stats(table: str = "apt_trade", group_by: str = "sigungu") -> dict:
     if table not in set(duckdb_store.list_tables()):
         return {"error": f"table '{table}' not found. Call list_datasets first."}
     sql = (
-        f'SELECT "{group_by}" AS grp, COUNT(*) AS trades, '
+        f"SELECT {quote_ident(group_by)} AS grp, COUNT(*) AS trades, "
         f"ROUND(AVG(price_manwon)) AS avg_manwon, "
         f"MIN(price_manwon) AS min_manwon, MAX(price_manwon) AS max_manwon "
-        f'FROM "{table}" GROUP BY "{group_by}" ORDER BY avg_manwon DESC'
+        f"FROM {quote_ident(table)} "
+        f"GROUP BY {quote_ident(group_by)} ORDER BY avg_manwon DESC"
     )
     try:
         safe = sanitize(sql, settings.max_rows)
@@ -99,11 +101,13 @@ def correlate(table_a: str, col_a: str, table_b: str, col_b: str) -> dict:
     if not join_keys:
         return {"error": f"{table_a} and {table_b} share no join key (obs_date/region_code)."}
 
-    # 위에서 식별자를 스키마 기준 whitelist로 검증했으므로 보간해도 안전하다.
-    on = " AND ".join(f'a."{k}" = b."{k}"' for k in join_keys)
+    # whitelist는 이 이름들이 존재한다는 것만 증명한다. 안에 '"'가 없다는 것은
+    # 증명하지 않으므로, 보간 전에 반드시 quote_ident로 escape한다.
+    on = " AND ".join(f"a.{quote_ident(k)} = b.{quote_ident(k)}" for k in join_keys)
     sql = (
-        f'SELECT ROUND(corr(a."{col_a}", b."{col_b}"), 4) AS correlation, COUNT(*) AS n '
-        f'FROM "{table_a}" a JOIN "{table_b}" b ON {on}'
+        f"SELECT ROUND(corr(a.{quote_ident(col_a)}, b.{quote_ident(col_b)}), 4) "
+        f"AS correlation, COUNT(*) AS n "
+        f"FROM {quote_ident(table_a)} a JOIN {quote_ident(table_b)} b ON {on}"
     )
     try:
         res = duckdb_store.run_query(sanitize(sql, settings.max_rows), settings.max_rows)

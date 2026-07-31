@@ -11,6 +11,7 @@ import duckdb
 
 from ..config import settings
 from ..ingest.base import Dataset
+from ..sql_ident import quote_ident
 from .base import ColumnInfo, QueryResult
 
 
@@ -31,11 +32,6 @@ def connect(read_only: bool = False):
         yield conn
     finally:
         conn.close()
-
-
-def _quote_ident(name: str) -> str:
-    """SQL 식별자를 quote한다. 내장된 quote는 두 배로 늘려 이스케이프를 막는다."""
-    return '"' + name.replace('"', '""') + '"'
 
 
 def _duck_type(sample_value) -> str:
@@ -61,25 +57,28 @@ def load_rows(dataset: Dataset, rows: list[dict]) -> int:
 
     columns = list(dataset.columns.keys())
     types = {col: _duck_type(rows[0].get(col)) for col in columns}
-    col_defs = ", ".join(f'"{col}" {types[col]}' for col in columns)
+    col_defs = ", ".join(f"{quote_ident(col)} {types[col]}" for col in columns)
     part = dataset.partition_col
 
     with connect() as conn:
         if part is None:
-            conn.execute(f'DROP TABLE IF EXISTS "{dataset.name}"')
-        conn.execute(f'CREATE TABLE IF NOT EXISTS "{dataset.name}" ({col_defs})')
+            conn.execute(f"DROP TABLE IF EXISTS {quote_ident(dataset.name)}")
+        conn.execute(
+            f"CREATE TABLE IF NOT EXISTS {quote_ident(dataset.name)} ({col_defs})"
+        )
 
         if part is not None:
             part_values = sorted({row.get(part) for row in rows})
             placeholders = ", ".join("?" for _ in part_values)
             conn.execute(
-                f'DELETE FROM "{dataset.name}" WHERE "{part}" IN ({placeholders})',
+                f"DELETE FROM {quote_ident(dataset.name)} "
+                f"WHERE {quote_ident(part)} IN ({placeholders})",
                 part_values,
             )
 
         placeholders = ", ".join("?" for _ in columns)
         conn.executemany(
-            f'INSERT INTO "{dataset.name}" VALUES ({placeholders})',
+            f"INSERT INTO {quote_ident(dataset.name)} VALUES ({placeholders})",
             [[row.get(col) for col in columns] for row in rows],
         )
     return len(rows)
@@ -98,7 +97,7 @@ def list_tables() -> list[str]:
 
 def table_schema(table: str) -> list[ColumnInfo]:
     with connect(read_only=True) as conn:
-        rows = conn.execute(f"PRAGMA table_info({_quote_ident(table)})").fetchall()
+        rows = conn.execute(f"PRAGMA table_info({quote_ident(table)})").fetchall()
     return [{"name": r[1], "type": r[2]} for r in rows]
 
 
