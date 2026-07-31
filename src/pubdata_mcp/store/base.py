@@ -12,10 +12,9 @@
 프로덕션 호출자는 쓰지 않는다. 따라서 새 백엔드는 커넥션 객체를 전혀
 노출하지 않아도 된다.
 
-이 Protocol은 *모듈*로도 충족되도록 작성되었으며, 이는 스토어가 오늘날
-실제로 사용되는 방식(``from ..store import duckdb_store``)과 일치한다.
-클래스 인스턴스도 마찬가지로 이를 충족한다. ``tests/test_store_interface.py``
-가 이 일치를 강제한다.
+이 Protocol은 *모듈*로도 충족되도록 작성되었다 — 오늘날 유일한 백엔드인
+``duckdb_store``가 바로 모듈이기 때문이다. 클래스 인스턴스도 마찬가지로
+이를 충족한다. ``tests/test_store_interface.py``가 이 일치를 강제한다.
 """
 from __future__ import annotations
 
