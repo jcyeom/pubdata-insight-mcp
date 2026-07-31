@@ -46,22 +46,62 @@ def test_forbidden_statements_rejected(sql):
         "SELECT * FROM read_json_auto('/tmp/x.json')",
         "SELECT * FROM glob('/Users/*')",
         "SELECT * FROM parquet_scan('/tmp/x.parquet')",
+        "SELECT * FROM parquet_metadata('/tmp/x.parquet')",
+        "SELECT * FROM parquet_schema('/tmp/x.parquet')",
+        "SELECT * FROM parquet_file_metadata('/tmp/x.parquet')",
+        "SELECT * FROM parquet_full_metadata('/tmp/x.parquet')",
+        "SELECT * FROM parquet_kv_metadata('/tmp/x.parquet')",
+        "SELECT * FROM parquet_bloom_probe('/tmp/x.parquet', 'col', 1)",
+        "SELECT * FROM query('SELECT 1')",
     ],
 )
 def test_file_access_functions_rejected(sql):
     """DuckDB는 테이블 함수를 통해 로컬 파일시스템을 읽을 수 있다.
 
     키워드 블록리스트만으로는 이를 막지 못하므로, 실행 전에 이름으로 거부한다
-    (read-only 커넥션도 엔진 레벨에서 다시 한번 차단한다).
+    (read-only 커넥션도 엔진 레벨에서 다시 한번 차단한다). parquet_scan 외의
+    parquet_* 메타데이터 함수들도 `duckdb_functions()`로 확인하면 전부 로컬 경로를
+    VARCHAR로 받는다. query()는 파일 함수가 아니라 인용 문자열 하나를 SQL로
+    실행하는 테이블 함수인데, 그 문자열이 checked/idents 두 사본 모두에서 인용
+    구간으로 마스킹되기 때문에 안에 read_csv(...)나 금칙 키워드를 숨겨 FORBIDDEN·
+    _FILE_FUNC 검사를 통째로 우회할 수 있다 — 실제로
+    ``query('SELECT * FROM read_csv(''/etc/hosts'')')``가 read-only 커넥션에서도
+    파일을 읽어내는 것을 확인했다.
     """
     with pytest.raises(UnsafeSQLError):
         sanitize(sql, 100)
+
+
+def test_query_nested_sql_bypass_rejected():
+    """보안 회귀 테스트: query()에 넘긴 인용 문자열은 그 자체가 실행되는 SQL이다.
+
+    문자열 리터럴은 checked/idents 사본 양쪽에서 마스킹되므로, 그 안에 숨긴
+    read_csv(...) 호출이 _FILE_FUNC 정규식에 아예 도달하지 못했다. query()의 호출
+    자체를 이름으로 거부해야 하는 이유가 이것이다.
+    """
+    with pytest.raises(UnsafeSQLError):
+        sanitize(
+            "SELECT * FROM query('SELECT * FROM read_csv(''/etc/hosts'')')",
+            100,
+        )
 
 
 def test_column_named_like_a_reader_still_allowed():
     """차단되는 것은 함수 *호출*뿐이며, 단지 read_로 시작하는 식별자는 아니다."""
     out = sanitize("SELECT read_count FROM apt_trade", 100)
     assert "read_count" in out
+
+
+def test_column_named_like_parquet_reader_still_allowed():
+    """parquet_[a-z_]*로 넓힌 뒤에도 호출이 아닌 컬럼명은 여전히 허용돼야 한다."""
+    out = sanitize("SELECT parquet_count FROM apt_trade", 100)
+    assert "parquet_count" in out
+
+
+def test_column_named_like_query_reader_still_allowed():
+    """query를 목록에 넣은 뒤에도 query_로 시작하는 컬럼명은 호출이 아니므로 허용된다."""
+    out = sanitize("SELECT query_id FROM apt_trade", 100)
+    assert "query_id" in out
 
 
 @pytest.mark.parametrize(
@@ -71,6 +111,13 @@ def test_column_named_like_a_reader_still_allowed():
         'SELECT * FROM "read_csv_auto"(\'/etc/passwd\')',
         'SELECT * FROM "glob"(\'/Users/*\')',
         'SELECT * FROM "parquet_scan"(\'/tmp/x.parquet\')',
+        'SELECT * FROM "parquet_metadata"(\'/tmp/x.parquet\')',
+        'SELECT * FROM "parquet_schema"(\'/tmp/x.parquet\')',
+        'SELECT * FROM "parquet_file_metadata"(\'/tmp/x.parquet\')',
+        'SELECT * FROM "parquet_full_metadata"(\'/tmp/x.parquet\')',
+        'SELECT * FROM "parquet_kv_metadata"(\'/tmp/x.parquet\')',
+        'SELECT * FROM "parquet_bloom_probe"(\'/tmp/x.parquet\', \'col\', 1)',
+        'SELECT * FROM "query"(\'SELECT 1\')',
     ],
 )
 def test_quoted_file_access_function_rejected(sql):

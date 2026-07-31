@@ -26,9 +26,17 @@ _DOLLAR_OPEN = re.compile(r"\$([a-zA-Z_][a-zA-Z0-9_]*)?\$")
 
 # DuckDB는 키워드가 아니라 테이블 함수로 로컬 파일시스템에 접근하므로, 위의 FORBIDDEN
 # 집합으로는 잡을 수 없다. *호출* 형태만 매치해, 이름만 read_count 같은 컬럼은 계속
-# 허용되도록 한다.
+# 허용되도록 한다. parquet_scan 외의 parquet_* 메타데이터 함수(parquet_metadata,
+# parquet_schema, parquet_file_metadata, parquet_full_metadata, parquet_kv_metadata,
+# parquet_bloom_probe)도 duckdb_functions()로 확인하면 전부 로컬 경로를 VARCHAR로 받아
+# 읽으므로 parquet_[a-z_]*로 함께 잡는다 (parquet_scan과 겹치는 것은 무해하다). query()는
+# 파일 함수가 아니라 인용 문자열 하나를 SQL로 실행하는 테이블 함수인데, 그 문자열이
+# checked/idents 두 사본 모두에서 인용 구간으로 마스킹되므로 안에 read_csv(...)나
+# 금칙 키워드를 숨기면 FORBIDDEN·_FILE_FUNC 검사를 통째로 우회한다 — 실행 전 이름으로
+# 거부해야 하는 이유가 같으므로 이 목록에 함께 넣는다 (query_table은 테이블명만 받아
+# 카탈로그를 조회할 뿐 SQL을 실행하지 않으므로 대상이 아니다).
 _FILE_FUNC = re.compile(
-    r"\b(read_[a-z_]*|[a-z_]*_scan|glob|sniff_csv)\s*\(",
+    r"\b(read_[a-z_]*|[a-z_]*_scan|glob|sniff_csv|parquet_[a-z_]*|query)\s*\(",
     re.IGNORECASE,
 )
 
