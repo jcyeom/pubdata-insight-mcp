@@ -266,6 +266,36 @@ def test_unterminated_quote_rejected(sql):
         sanitize(sql, 100)
 
 
+@pytest.mark.parametrize(
+    "sql",
+    [
+        'SELECT 1; "tbl"',
+        "SELECT 1; 'a'",
+        "SELECT 1 ;$$x$$",
+        r"SELECT 1; E'a'",
+    ],
+)
+def test_stacked_statement_ending_in_a_quoted_span_is_rejected(sql):
+    """보안 회귀 테스트: ';' 뒤가 전부 인용 구간이면 stacked 검사가 눈을 감았다.
+
+    검사 사본은 인용 구간을 공백 하나로 접었다. 그래서 ';' 뒤에 인용 구간밖에
+    없으면 그 꼬리가 공백이 되고, _scan 말미의 strip()과 sanitize의
+    rstrip(";")이 ';'까지 함께 지워버려 '";" in checked' 가드가 발동하지
+    않았다. duckdb.execute()는 문자열 안의 모든 문장을 실행하므로, 두 번째
+    문장이 항상 구문 오류라는 사실만이 이를 막고 있었다 — 가드가 아니라
+    DuckDB 문법의 우연이었다.
+    """
+    with pytest.raises(UnsafeSQLError):
+        sanitize(sql, 100)
+
+
+def test_trailing_semicolon_after_a_quoted_span_is_still_allowed():
+    """끝에 붙은 세미콜론 하나는 여전히 허용된다 — 위 수정이 이를 막으면 안 된다."""
+    out = sanitize("SELECT dong FROM apt_trade WHERE dong = 'a';", 100)
+    assert "'a'" in out
+    assert ";" not in out
+
+
 def test_stacked_statements_rejected():
     with pytest.raises(UnsafeSQLError):
         sanitize("SELECT 1; DROP TABLE apt_trade", 100)

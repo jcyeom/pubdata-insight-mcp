@@ -32,6 +32,12 @@ _FILE_FUNC = re.compile(
     re.IGNORECASE,
 )
 
+# 검사 사본에서 인용 구간을 대신하는 자리표시자. 공백이면 안 된다: _scan 말미의
+# strip()과 sanitize의 rstrip(";")이 인용 구간만 남은 꼬리를 지워, 그 앞의 ';'를
+# trailing으로 만들고 stacked-statement 검사를 통과시켜 버린다. 단어 문자가 아니므로
+# 토큰 경계 역할은 공백과 똑같이 한다.
+_MASK = "?"
+
 
 class UnsafeSQLError(ValueError):
     """쿼리가 read-only 정책을 위반할 때 발생한다."""
@@ -110,8 +116,8 @@ def _scan(sql: str) -> tuple[str, str]:
       ``cleaned`` — 인용 구간 밖의 주석을 제거하고, 인용 구간은 원문 그대로 둔다.
                     실제로 실행되는 것은 이쪽이므로, ``--``나 ``/*``를 포함한 값이나
                     식별자(``'A동 3--4'``)가 온전히 살아남는다.
-      ``checked`` — 같은 텍스트에서 모든 인용 구간을 공백 하나로 접은 것. 구조 검사는
-                    전부 여기서 돈다. 덕분에 SQL처럼 보이는 *데이터*(``'drop'``,
+      ``checked`` — 같은 텍스트에서 모든 인용 구간을 자리표시자 하나로 접은 것. 구조
+                    검사는 전부 여기서 돈다. 덕분에 SQL처럼 보이는 *데이터*(``'drop'``,
                     ``'a;b'``, ``$$a'b$$``)가 가드를 건드리지 못하고, 반대로 진짜
                     ``;``나 키워드가 짝이 어긋난 인용 안에 숨을 수도 없다.
     """
@@ -127,7 +133,7 @@ def _scan(sql: str) -> tuple[str, str]:
             if word.group(0) in ("E", "e") and end < n and sql[end] == "'":
                 span_end = _escape_string_end(sql, end)
                 cleaned.append(sql[i:span_end])
-                checked.append(" ")
+                checked.append(_MASK)
                 i = span_end
                 continue
             cleaned.append(word.group(0))
@@ -138,7 +144,7 @@ def _scan(sql: str) -> tuple[str, str]:
         span_end = _quoted_span_end(sql, i)
         if span_end is not None:
             cleaned.append(sql[i:span_end])
-            checked.append(" ")
+            checked.append(_MASK)
             i = span_end
             continue
 
@@ -175,8 +181,10 @@ def sanitize(sql: str, max_rows: int) -> str:
     if not cleaned:
         raise UnsafeSQLError("empty query")
 
-    # 끝에 붙은 세미콜론 하나는 허용한다. 두 사본 모두에서 평범한 문자이므로,
-    # 각각에서 떼어내면 둘의 정렬이 유지된다.
+    # 끝에 붙은 세미콜론 하나는 허용한다. 두 사본은 길이가 다르므로 인덱스가
+    # 정렬되지는 않지만, 필요한 불변식은 더 약하다: 인용 구간이 검사 사본에서
+    # 공백이 아닌 자리표시자로 남기 때문에, checked에서 trailing인 ';'는 cleaned
+    # 에서도 반드시 trailing이다. 즉 두 사본의 "끝에 붙은 세미콜론" 판정이 일치한다.
     body = cleaned.rstrip(";")
     checked = masked.rstrip(";")
 
