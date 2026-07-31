@@ -35,6 +35,14 @@ def test_read_recent_missing_file(temp_trace):
     assert observability.read_recent() == []
 
 
+def test_read_recent_non_positive_limit_returns_nothing(temp_trace):
+    """회귀 테스트: lines[-limit:]는 limit=0에서 전체 로그를 내준다 — 상한의 정반대다."""
+    observability.record_run("q1", _fake_result())
+    observability.record_run("q2", _fake_result())
+    assert observability.read_recent(0) == []
+    assert observability.read_recent(-5) == []
+
+
 def test_norm_ignores_commas():
     assert _norm("166,556") == _norm("166556")
 

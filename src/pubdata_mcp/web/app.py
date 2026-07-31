@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Query
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -48,8 +48,13 @@ async def ask(req: AskRequest) -> dict:
 
 
 @app.get("/api/traces")
-def traces(limit: int = 20) -> dict:
-    """관측성 로그에서 가져온 최근 에이전트 실행 기록 (최신순)."""
+def traces(limit: int = Query(default=20, ge=1, le=200)) -> dict:
+    """관측성 로그에서 가져온 최근 에이전트 실행 기록 (최신순).
+
+    ``limit``은 클라이언트가 주는 값이므로 경계를 강제한다. 상한이 없으면 트레이스
+    로그가 커질수록 응답이 무한정 커지고, 0 이하는 슬라이스 의미상 상한이 아니라
+    "전부"로 뒤집힌다.
+    """
     return {"runs": read_recent(limit)}
 
 

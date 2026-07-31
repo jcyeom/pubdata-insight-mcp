@@ -172,3 +172,17 @@ def test_eval_dict_with_non_list_cases_is_unavailable(seeded_client):
         encoding="utf-8",
     )
     assert seeded_client.get("/api/eval").json() == {"available": False}
+
+
+# --- traces 상한: limit은 상한이지 그 반대가 아니다 ---
+@pytest.mark.parametrize("limit", [0, -5])
+def test_traces_rejects_non_positive_limit(seeded_client, limit):
+    """회귀 테스트: limit=0은 read_recent에서 lines[0:]이 되어 트레이스 로그 전체를
+    반환했고, limit=-5는 lines[5:]로 앞부분을 건너뛰었다. 엔드포인트가 경계다."""
+    assert seeded_client.get(f"/api/traces?limit={limit}").status_code == 422
+
+
+def test_traces_accepts_a_normal_limit(seeded_client):
+    r = seeded_client.get("/api/traces?limit=5")
+    assert r.status_code == 200
+    assert isinstance(r.json()["runs"], list)
