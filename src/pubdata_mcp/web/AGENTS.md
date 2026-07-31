@@ -21,7 +21,7 @@ FastAPI 애플리케이션. 에이전트·카탈로그·관측성·eval 결과�
 |--------|------|-------------|
 | `GET` | `/api/health` | 상태 + 설정된 모델·Ollama 호스트 |
 | `POST` | `/api/ask` | `{question}` → `host.agent.run` 결과 그대로 (answer/trace/timings) |
-| `GET` | `/api/traces?limit=20` | 최근 에이전트 실행 (최신순) |
+| `GET` | `/api/traces?limit=20` | 최근 에이전트 실행 (최신순). `limit`은 `[1, 200]`으로 강제 (기본 20) |
 | `GET` | `/api/datasets` | 데이터셋 카탈로그 (name/title/description/loaded) |
 | `GET` | `/api/datasets/{table}/schema` | 컬럼명·타입·설명 |
 | `GET` | `/api/catalog` | `{text}` 사람이 읽는 카탈로그 |

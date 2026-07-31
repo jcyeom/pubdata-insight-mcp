@@ -66,7 +66,8 @@
 
 ### Internal
 - `..catalog` — 데이터셋 목록/스키마/카탈로그 텍스트
-- `..store.duckdb_store` — `run_query`, `list_tables`, `table_schema`
+- `..store` — 계약 callable `run_query`, `list_tables`, `table_schema` (`duckdb_store`를 직접 import하지 않는다)
+- `..sql_ident` — `quote_ident()` (`correlate`/`price_stats`의 식별자 보간)
 - `..config` — `settings.max_rows`
 - 소비자: `..host.agent` (subprocess `python -m pubdata_mcp.server.app`)
 

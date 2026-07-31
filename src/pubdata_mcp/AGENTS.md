@@ -15,6 +15,7 @@
 | `__init__.py` | 패키지 docstring + `__version__ = "0.1.0"` |
 | `config.py` | **설정의 단일 소스.** `REPO_ROOT`/`DATA_DIR` 상수와 pydantic-settings `Settings` (env prefix `PUBDATA_`, `.env` 로드). 모듈 로드 시 생성되는 싱글턴 `settings`를 전 계층이 임포트 |
 | `catalog.py` | 데이터셋 카탈로그 로직 (`list_datasets` / `describe_schema` / `catalog_text`). `CONNECTORS` 메타데이터와 라이브 DuckDB 스키마를 합침 |
+| `sql_ident.py` | `quote_ident(name)` — SQL 식별자 quoting. store와 server가 공유하는 leaf 모듈 (계약이 아니라 표기 규칙이라 어느 계층에도 속하지 않음) |
 | `observability.py` | `record_run` (트레이스 JSONL append, best-effort·never raises) / `read_recent` (최신순 조회) |
 | `scripts_entry.py` | `pubdata-ingest` CLI. argparse로 `dataset`(CONNECTORS 중 선택) `--region` `--ym`을 받아 fetch → `load_rows` |
 

@@ -35,8 +35,12 @@ DuckDB 데이터마트 접근 계층. 커넥터 출력을 idempotent하게 적�
   떨어지니, 커넥터는 첫 행에 대표 타입 값을 채워 주는 편이 안전합니다.
 - `bool` 검사가 `int`보다 먼저 와야 합니다 (`isinstance(True, int)`가 참이므로) — `_duck_type`의
   분기 순서는 의도적입니다.
-- 식별자 보간은 항상 `"..."` 큰따옴표로 인용합니다. 값은 반드시 `?` 플레이스홀더로 바인딩하세요
-  (`load_rows`의 DELETE/INSERT 참고).
+- 식별자 보간은 **두 가지를 모두** 합니다: 라이브 스키마 화이트리스트로 검증하고,
+  `sql_ident.quote_ident()`로 감쌉니다. 화이트리스트는 그 이름이 *존재한다*는 것만
+  증명하지 이름 안에 `"`가 없다는 것은 증명하지 않으므로, 손으로 `"..."`만 씌우면
+  이름에 든 `"`가 인용을 탈출할 수 있습니다 (`server/app.py`의 `correlate`,
+  `price_stats` 참고). 값은 반드시 `?` 플레이스홀더로 바인딩하세요 (`load_rows`의
+  DELETE/INSERT 참고).
 - `table_schema`는 `PRAGMA table_info`를 씁니다 — `safe_sql.sanitize`는 `pragma`를 금칙어로 막지만
   여기는 가드를 거치지 않는 내부 경로이므로 **사용자 입력 테이블명을 그대로 넘기지 않도록**
   호출부에서 `list_tables()` 화이트리스트로 먼저 검증해야 합니다 (`catalog.describe_schema`,

@@ -3,7 +3,7 @@
 빌드된 React SPA(frontend/dist)와 JSON API를 서빙한다:
   POST /api/ask                     {question} -> 에이전트 결과 (answer, trace, timings)
   GET  /api/health                  liveness + 설정된 모델
-  GET  /api/traces?limit            최근 에이전트 실행 기록 (관측성 로그)
+  GET  /api/traces?limit            최근 에이전트 실행 기록 (관측성 로그); limit은 [1, 200], 기본 20
   GET  /api/datasets                데이터셋 카탈로그 (name/title/description/loaded)
   GET  /api/datasets/{table}/schema 테이블의 컬럼 이름/타입/설명
   GET  /api/catalog                 사람이 읽을 수 있는 카탈로그 텍스트

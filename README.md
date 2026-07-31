@@ -98,7 +98,7 @@ mock 대신 실데이터를 수집합니다.
 
 모든 에이전트 실행은 `data/traces.jsonl`에 append됩니다 (질문·모델·툴 궤적·소요시간·에러·답변).
 
-- `GET /api/traces?limit=20` — 최근 실행 조회 (최신순)
+- `GET /api/traces?limit=20` — 최근 실행 조회 (최신순). `limit`은 `[1, 200]`으로 강제됨 (기본 20)
 - best-effort 로깅이라 실패해도 요청에 영향 없음
 
 ## 평가 (Eval)
