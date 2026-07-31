@@ -14,7 +14,7 @@ from mcp.server.fastmcp import FastMCP
 from .. import catalog
 from ..config import settings
 from ..sql_ident import quote_ident
-from ..store import duckdb_store
+from ..store import list_tables, run_query, table_schema
 from .safe_sql import UnsafeSQLError, sanitize
 
 mcp = FastMCP("pubdata-mcp")
@@ -44,7 +44,7 @@ def query_sql(sql: str) -> dict:
     except UnsafeSQLError as exc:
         return {"error": f"rejected: {exc}"}
     try:
-        return duckdb_store.run_query(safe, settings.max_rows)
+        return run_query(safe, settings.max_rows)
     except Exception as exc:  # DuckDB 에러를 에이전트에게 그대로 노출한다
         return {"error": f"query failed: {exc}"}
 
@@ -58,9 +58,9 @@ def price_stats(table: str = "apt_trade", group_by: str = "sigungu") -> dict:
     allowed_groups = {"sigungu", "dong", "apt_name", "build_year"}
     if group_by not in allowed_groups:
         return {"error": f"group_by must be one of {sorted(allowed_groups)}"}
-    # correlate와 마찬가지로 테이블명을 라이브 스키마로 검증해, 이름이 SQL에
-    # 그대로 보간되는 일이 없게 한다.
-    if table not in set(duckdb_store.list_tables()):
+    # whitelist는 이 테이블명이 존재한다는 것만 증명한다. 안에 '"'가 없다는
+    # 것은 증명하지 않으므로, 보간 전에 반드시 quote_ident로 escape한다.
+    if table not in set(list_tables()):
         return {"error": f"table '{table}' not found. Call list_datasets first."}
     sql = (
         f"SELECT {quote_ident(group_by)} AS grp, COUNT(*) AS trades, "
@@ -71,7 +71,7 @@ def price_stats(table: str = "apt_trade", group_by: str = "sigungu") -> dict:
     )
     try:
         safe = sanitize(sql, settings.max_rows)
-        return duckdb_store.run_query(safe, settings.max_rows)
+        return run_query(safe, settings.max_rows)
     except Exception as exc:
         return {"error": f"stats failed: {exc}"}
 
@@ -85,13 +85,13 @@ def correlate(table_a: str, col_a: str, table_b: str, col_b: str) -> dict:
     바람이 센 날에 공기가 더 깨끗한지 볼 수 있다.
     테이블명과 컬럼명은 사용 전에 라이브 스키마로 검증한다.
     """
-    tables = set(duckdb_store.list_tables())
+    tables = set(list_tables())
     for tbl in (table_a, table_b):
         if tbl not in tables:
             return {"error": f"table '{tbl}' not found. Call list_datasets first."}
 
-    cols_a = {c["name"] for c in duckdb_store.table_schema(table_a)}
-    cols_b = {c["name"] for c in duckdb_store.table_schema(table_b)}
+    cols_a = {c["name"] for c in table_schema(table_a)}
+    cols_b = {c["name"] for c in table_schema(table_b)}
     if col_a not in cols_a:
         return {"error": f"column '{col_a}' not in {table_a}. Use describe_schema."}
     if col_b not in cols_b:
@@ -110,7 +110,7 @@ def correlate(table_a: str, col_a: str, table_b: str, col_b: str) -> dict:
         f"FROM {quote_ident(table_a)} a JOIN {quote_ident(table_b)} b ON {on}"
     )
     try:
-        res = duckdb_store.run_query(sanitize(sql, settings.max_rows), settings.max_rows)
+        res = run_query(sanitize(sql, settings.max_rows), settings.max_rows)
         row = res["rows"][0] if res["rows"] else [None, 0]
         return {
             "correlation": row[0],
