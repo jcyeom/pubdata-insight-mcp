@@ -242,3 +242,75 @@ import(`list_tables`/`table_schema`/`run_query`)로 되돌리는 김에, `store/
 | `uv run pytest` (integration 포함) | **137 passed**, 1 warning in 4.37s — 경고는 기존 서드파티 `StarletteDeprecationWarning`(`fastapi/testclient.py`가 쓰는 httpx 유래)이며 이번 변경과 무관 |
 | `cd frontend && npm run typecheck` | **통과** (`tsc --noEmit` 에러 없음) |
 | `cd frontend && npm run test` | **28 passed** (5 파일) |
+
+# 4차 수정 (2026-07-31): 3차 수정에 대한 최종 브랜치 리뷰
+
+3차 수정 7개 커밋(`0089702..c17d591`)을 대상으로 한 최종 브랜치 리뷰에서 나온 지적.
+3차가 닫은 `safe_sql` 구멍 두 건과 **같은 부류**의 누락이 하나 더 있었고, 그것을 고치는
+과정에서 성격이 다른 우회 경로가 하나 더 드러났다.
+
+| # | 심각도 | 위치 | 증상 | 수정 |
+|---|---|---|---|---|
+| 1 | 중간 | `server/safe_sql.py` | `_FILE_FUNC`이 `parquet_metadata`·`parquet_schema` 등 `parquet_*` 메타데이터 함수를 놓쳐 정적 가드를 통과 | 정규식에 `parquet_[a-z_]*` 추가 |
+| 2 | 중간 | `server/safe_sql.py` | `query('...')`에 넘긴 인용 문자열이 그 자체로 실행되는 SQL인데, `checked`·`idents` 양쪽에서 마스킹돼 안에 숨긴 `read_csv(...)`·금칙 키워드를 검사가 전혀 보지 못함 | 정규식에 `query` 추가 |
+| 3 | 중간 | `store/AGENTS.md` | "식별자 보간은 항상 `"..."`로 인용한다"가 3차에서 정정한 `CLAUDE.md` 규약과 모순 — store에서 작업하는 에이전트를 3차가 없앤 결함으로 되돌림 | 2단 규칙(whitelist + `quote_ident()`)으로 정정 |
+| 4 | 낮음 | `server/AGENTS.md` | `..store.duckdb_store` 참조가 3차 이후 노후화 | 계약 import 형태로 정정 |
+| 5 | 낮음 | `pubdata_mcp/AGENTS.md` | Key Files 표에 신설 모듈 `sql_ident.py` 누락 | 행 추가 |
+| 6 | 낮음 | `web/app.py`·`README.md`·`web/AGENTS.md` | `/api/traces`의 `[1, 200]` 경계가 세 곳 모두 미기재 | 세 곳에 명시 |
+| 7 | 낮음 | `tests/test_server_tools.py` | 인용 회귀 테스트가 악성 이름을 `quote_ident()` 자신으로 만들어, 그 함수가 깨지면 실패가 assertion이 아니라 setup에서 남 | setup DDL을 손으로 escape한 리터럴로 고정 |
+| 8 | 낮음 | `tests/` | `quote_ident()`에 대한 직접 단위 테스트 부재 | `tests/test_sql_ident.py` 신설 |
+
+## 근원
+
+1은 3차의 #2와 완전히 같은 부류다. `_FILE_FUNC`은 이름 목록이므로 목록에서 빠진 함수는
+그냥 통과한다. `duckdb_functions()`로 확인하면 `parquet_metadata`·`parquet_schema`·
+`parquet_file_metadata`·`parquet_full_metadata`·`parquet_kv_metadata`·`parquet_bloom_probe`가
+전부 로컬 경로를 VARCHAR로 받아 읽는다. `parquet_[a-z_]*` 하나로 함께 잡는다
+(`[a-z_]*_scan`이 이미 잡던 `parquet_scan`과 겹치지만 무해하다).
+
+2는 성격이 다르다. `query()`는 파일 함수가 아니라 **인용 문자열 하나를 SQL로 실행하는**
+테이블 함수다. 인용 구간은 `checked`와 `idents` 양쪽에서 마스킹되는 것이 설계상 옳으므로
+(그래야 `'drop'` 같은 데이터가 가드를 건드리지 않는다), 그 안에 든 SQL은 구조 검사에
+원리적으로 보이지 않는다. 사본을 더 만들어 해결할 문제가 아니라 호출 자체를 이름으로
+거부해야 하는 경우다. `query_table`은 테이블명만 받아 카탈로그를 조회할 뿐 SQL을 실행하지
+않으므로 대상이 아니다.
+
+**한 가지 정정을 기록해 둔다.** 2를 처음 발견했을 때 "`query('SELECT * FROM
+read_csv(''/etc/hosts'')')`가 read-only 커넥션에서 파일을 읽어내는 것을 확인했다"고
+적었으나, **이는 사실이 아니었다.** 그 재현은 `enable_external_access=False`를 주지 않은
+평범한 read-only 커넥션에서 이뤄진 것이고, `duckdb_store.connect(read_only=True)`가 실제로
+여는 방식으로 다시 검증하면 `PermissionException: Cannot access file ... file system
+operations are disabled by configuration`으로 막힌다. 즉 1도 2도 **sandbox 탈출이 아니라
+1차 방어선(실행 전 정적 거부)의 구멍**이며, 엔진 플래그 방어선은 두 경우 모두 살아 있었다.
+2단 방어가 실제로 작동한 사례로 남긴다.
+
+3은 문서가 코드보다 오래 사는 문제였다. 3차가 `CLAUDE.md`의 규약을 고쳤지만
+`store/AGENTS.md`에 같은 취지의 낡은 규칙이 남아, 그 디렉터리에서 작업하는 에이전트에게는
+정정 이전 규칙이 여전히 유효해 보였다. 4·5·6도 같은 부류의 노후화다 — 코드를 고칠 때
+그 코드를 설명하는 문서를 함께 훑어야 한다는 것을 다시 확인했다.
+
+7은 회귀 테스트가 검증 대상 함수에 스스로 의존하던 문제다. `quote_ident()`가 깨지면
+테스트는 실패하되 "보안 회귀"가 아니라 "fixture 고장"처럼 읽힌다.
+
+## 추가된 테스트
+
+함수 기준 +7, 케이스 기준 +21 (스위트 전체는 137 → 158).
+
+- `test_safe_sql.py` (+3 함수 / +17 케이스): file-access 함수 parametrize를 6 → 13종으로,
+  인용 철자 parametrize를 4 → 11종으로 확장(`parquet_*` 6종 + `query`를 양쪽 철자 모두).
+  `query()` 중첩 SQL 우회 회귀 1건. `parquet_count`·`query_id`처럼 이름만 비슷한
+  컬럼이 계속 허용되는지 확인하는 비회귀 2건.
+- `test_sql_ident.py` (+4 함수 / +4 케이스, 신규): 평범한 식별자 무변경 래핑, 내장 `"`의
+  이중화, 따옴표만으로 이뤄진 이름, 출력이 단일 well-formed 인용 식별자인지.
+- `test_server_tools.py`: 테스트 수 변화 없음. 기존 2건의 setup DDL만 손으로 escape한
+  리터럴로 교체.
+
+## 검증
+
+| 항목 | 결과 |
+|---|---|
+| `pytest` (integration 포함) | **158 passed**, 1 warning in 5.05s — 경고는 3차와 동일한 서드파티 `StarletteDeprecationWarning`이며 증가하지 않았다 |
+| `cd frontend && npm run typecheck` | **통과** (`tsc --noEmit` 에러 없음) |
+| `cd frontend && npm run test` | **28 passed** (5 파일) |
+| `ruff check` | **실행하지 못했다** — `ruff`가 venv·PATH 어디에도 설치돼 있지 않다. `CLAUDE.md`는 lint를 `ruff check`로 적고 있으므로 이 브랜치의 lint는 미검증 상태다 |
+| 가드 스팟체크 | `parquet_metadata(...)`·`parquet_schema(...)`와 인용 철자 `"parquet_metadata"(...)` 모두 거부, `SELECT parquet_count FROM t`·`SELECT read_count FROM apt_trade`·일반 `GROUP BY` 집계는 그대로 허용(오탐 없음) |
