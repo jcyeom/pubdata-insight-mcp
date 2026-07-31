@@ -181,3 +181,64 @@ sanitize('SELECT 1 FROM t WHERE "col--x" = 1', 100)  → 'SELECT 1 FROM t WHERE 
 **불변식 재확립**: 인용 영역(문자열·식별자) 밖의 `;`·금칙 키워드·file-func는 여전히 전부
 차단. 불균형 따옴표는 아무것도 마스킹하지 않으므로 `;`를 숨길 수 없다(무매칭 → 원본 노출 →
 거부).
+
+---
+
+# 3차 수정 (2026-07-31): 검증 강화 브랜치 리뷰 5건
+
+`verification-hardening` 브랜치에 대한 `/code-review`에서 나온 지적 5건.
+
+| # | 심각도 | 위치 | 증상 | 수정 |
+|---|---|---|---|---|
+| 1 | 높음 | `server/safe_sql.py` | 인용 구간을 공백으로 마스킹해, `;` 뒤가 전부 인용 구간이면 `rstrip(";")`이 세미콜론까지 지워 stacked 검사가 무력화 | 인용 구간을 공백이 아닌 자리표시자(`_MASK`)로 접어 두 사본의 trailing 세미콜론 판정을 일치시킴 |
+| 2 | 중간 | `server/safe_sql.py` | file-function 검사가 식별자를 마스킹한 사본에서 돌아 `"read_csv"(...)`가 정규식에 도달하지 못함 | `_scan`이 식별자만 벗겨낸 세 번째 사본(`idents`)을 내주고 그 위에서 검사 |
+| 3 | 중간 | `server/app.py` | 화이트리스트 통과 식별자를 f-string으로 감싸기만 해, 이름 안의 `"`가 인용을 탈출 | `sql_ident.quote_ident()` 신설, 스토어·MCP 툴이 공유 |
+| 4 | 낮음 | `store/__init__.py` | "호출자는 `duckdb_store`를 직접 import하지 않는다"는 문서가 `catalog.py`·`server/app.py`에서 이미 위반 | 두 모듈을 계약 import로 되돌림 |
+| 5 | 낮음 | `web/app.py` | `/api/traces?limit=0`이 `lines[0:]`이 되어 트레이스 로그 전체 반환 | 엔드포인트에서 `[1, 200]` 강제 + `read_recent` 하한 가드 |
+
+## 근원
+
+1·2는 같은 뿌리다. `_scan`의 검사 사본이 인용 구간을 **공백**으로 접었고, 그 선택이 두 방향으로
+샜다 — 공백이라서 `strip()`/`rstrip(";")`에 함께 지워졌고(#1), 내용이 사라져서 인용된 함수명이
+검사에 보이지 않았다(#2). 수정은 사본을 하나 더 분리했다: `idents`는 이중 따옴표 식별자의 내용을
+보존해 file-function 검사에 노출하고, `checked`는 자리표시자(`_MASK`, 공백이 아닌 `?`)로 통일해
+trailing 세미콜론 판정이 두 사본에서 어긋나지 않게 했다.
+
+3은 "화이트리스트 검증 = 안전"이라는 잘못된 등식이었다. 검증은 이름이 *존재한다*는 것만
+증명하지, 문자 구성(따옴표 포함 여부)은 증명하지 않는다. `sql_ident.quote_ident()`를 신설해
+store와 server 양쪽이 같은 escape 규칙을 쓰게 했다(store 내부에만 있던 `_quote_ident`는
+제거). `server/app.py`의 `price_stats` 주석도 `correlate`와 같은 잘못된 근거("화이트리스트
+검증만으로 안전")를 담고 있어 함께 정정했다.
+
+4는 문서와 코드의 불일치였다: `store/__init__.py`는 "호출자는 `duckdb_store`를 직접 import하지
+않는다"고 약속했지만 `catalog.py`와 `server/app.py`가 이미 이를 어기고 있었다. 두 모듈을 계약
+import(`list_tables`/`table_schema`/`run_query`)로 되돌리는 김에, `store/base.py`의 독스트링
+한 문장도 정정했다 — "프로덕션이 `from ..store import duckdb_store` 형태로 쓴다"는 근거가 이번
+수정 이후로는 사실이 아니게 됐기 때문이다(지금은 이 형태를 쓰는 프로덕션 호출자가 없다).
+
+5는 `read_recent`의 `lines[-limit:]`가 `limit=0`에서 슬라이스 전체를 내주는, 파이썬 슬라이스
+관용의 흔한 함정이었다 — "0건 요청"이 "전부"로 뒤집힌다. 엔드포인트(`Query(ge=1, le=200)`)와
+`read_recent` 자체(`limit <= 0` 가드) 두 곳 모두 막아 방어심층을 유지했다.
+
+## 추가된 테스트
+
+함수 기준 +9, `@pytest.mark.parametrize` 확장을 포함한 테스트 케이스 기준 +16 (스위트 전체는
+121 → 137).
+
+- `test_safe_sql.py` (+4 함수 / +10 케이스): 인용된 file-access 함수명 4종 거부(parametrize),
+  인용된 `read_` 컬럼명 허용 유지, 인용 구간 뒤에 숨은 stacked statement 4종 거부(parametrize),
+  인용 구간 뒤 trailing 세미콜론 허용 유지.
+- `test_server_tools.py` (+2 함수 / +2 케이스): `"`가 든 테이블명(`price_stats`)·컬럼명
+  (`correlate`)이 실제 마트에서 정상 동작.
+- `test_web_api.py` (+2 함수 / +3 케이스): `limit=0`·`limit=-5` 거부(parametrize), 정상
+  `limit` 허용.
+- `test_observability_eval.py` (+1 함수 / +1 케이스): `read_recent(0)`·`read_recent(-5)`가
+  빈 리스트를 반환.
+
+## 검증
+
+| 항목 | 결과 |
+|---|---|
+| `uv run pytest` (integration 포함) | **137 passed**, 1 warning in 4.37s — 경고는 기존 서드파티 `StarletteDeprecationWarning`(`fastapi/testclient.py`가 쓰는 httpx 유래)이며 이번 변경과 무관 |
+| `cd frontend && npm run typecheck` | **통과** (`tsc --noEmit` 에러 없음) |
+| `cd frontend && npm run test` | **28 passed** (5 파일) |
