@@ -64,6 +64,33 @@ def test_column_named_like_a_reader_still_allowed():
     assert "read_count" in out
 
 
+@pytest.mark.parametrize(
+    "sql",
+    [
+        'SELECT * FROM "read_csv"(\'/etc/passwd\')',
+        'SELECT * FROM "read_csv_auto"(\'/etc/passwd\')',
+        'SELECT * FROM "glob"(\'/Users/*\')',
+        'SELECT * FROM "parquet_scan"(\'/tmp/x.parquet\')',
+    ],
+)
+def test_quoted_file_access_function_rejected(sql):
+    """보안 회귀 테스트: 따옴표를 씌운 함수명이 file-access 가드를 지나쳤다.
+
+    file-function 검사가 이중 따옴표 식별자를 이미 마스킹한 사본에서 돌았기
+    때문에 이름이 정규식에 아예 도달하지 못했다. DuckDB는 인용된 이름도 함수로
+    resolve한다 — 실행하면 함수는 바인딩되고 enable_external_access=False가
+    비로소 막았다. 즉 엔진 플래그 하나에만 의존하는 상태였다.
+    """
+    with pytest.raises(UnsafeSQLError):
+        sanitize(sql, 100)
+
+
+def test_quoted_column_named_like_a_reader_still_allowed():
+    """차단되는 것은 호출뿐이다: 인용된 read_ 컬럼명은 그대로 허용해야 한다."""
+    out = sanitize('SELECT "read_count" FROM apt_trade', 100)
+    assert '"read_count"' in out
+
+
 def test_keyword_inside_string_literal_allowed():
     """문자열 리터럴 안의 금칙어는 문(statement)이 아니라 데이터다 — 허용해야 한다."""
     out = sanitize("SELECT apt_name FROM apt_trade WHERE apt_name = 'drop this'", 100)

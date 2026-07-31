@@ -106,8 +106,8 @@ def _escape_string_end(sql: str, i: int) -> int:
     raise UnsafeSQLError("unterminated quoted string or identifier")
 
 
-def _scan(sql: str) -> tuple[str, str]:
-    """``sql``을 한 번만 토크나이즈해 ``(cleaned, checked)``를 반환한다.
+def _scan(sql: str) -> tuple[str, str, str]:
+    """``sql``을 한 번만 토크나이즈해 ``(cleaned, checked, idents)``를 반환한다.
 
     좌→우 단일 패스라는 점이 핵심이다. 하나의 tokenizer가 인용 상태를 단독으로
     관리하므로, 주석 제거와 가드 masking이 인용 구간의 시작·끝을 두고 서로 다르게
@@ -120,9 +120,15 @@ def _scan(sql: str) -> tuple[str, str]:
                     검사는 전부 여기서 돈다. 덕분에 SQL처럼 보이는 *데이터*(``'drop'``,
                     ``'a;b'``, ``$$a'b$$``)가 가드를 건드리지 못하고, 반대로 진짜
                     ``;``나 키워드가 짝이 어긋난 인용 안에 숨을 수도 없다.
+      ``idents``  — ``checked``와 같되 이중 따옴표 식별자만 따옴표를 벗겨 내용을
+                    남긴다. DuckDB는 ``"read_csv"(...)``처럼 인용된 이름도 함수로
+                    resolve하므로 file-function 검사는 여기서 돈다. 금칙 키워드
+                    검사를 여기서 돌리면 안 된다 — ``"drop"``은 statement가 아니라
+                    데이터이고, 그 구분이 사라진다.
     """
     cleaned: list[str] = []
     checked: list[str] = []
+    idents: list[str] = []
     i, n = 0, len(sql)
     while i < n:
         word = _WORD.match(sql, i)
@@ -134,17 +140,23 @@ def _scan(sql: str) -> tuple[str, str]:
                 span_end = _escape_string_end(sql, end)
                 cleaned.append(sql[i:span_end])
                 checked.append(_MASK)
+                idents.append(_MASK)
                 i = span_end
                 continue
             cleaned.append(word.group(0))
             checked.append(word.group(0))
+            idents.append(word.group(0))
             i = end
             continue
 
         span_end = _quoted_span_end(sql, i)
         if span_end is not None:
-            cleaned.append(sql[i:span_end])
+            span = sql[i:span_end]
+            cleaned.append(span)
             checked.append(_MASK)
+            # 이중 따옴표 식별자는 함수 이름일 수 있으므로 내용을 남겨 file-function
+            # 검사에 노출한다. 문자열 리터럴은 데이터이므로 마스킹된 채로 둔다.
+            idents.append(span[1:-1] if span.startswith('"') else _MASK)
             i = span_end
             continue
 
@@ -156,6 +168,7 @@ def _scan(sql: str) -> tuple[str, str]:
                 i += 1
             cleaned.append(" ")
             checked.append(" ")
+            idents.append(" ")
             continue
         if ch == "/" and i + 1 < n and sql[i + 1] == "*":
             # 블록 주석: 닫는 */까지 (또는 입력 끝까지) 버린다.
@@ -165,11 +178,13 @@ def _scan(sql: str) -> tuple[str, str]:
             i += 2
             cleaned.append(" ")
             checked.append(" ")
+            idents.append(" ")
             continue
         cleaned.append(ch)
         checked.append(ch)
+        idents.append(ch)
         i += 1
-    return "".join(cleaned).strip(), "".join(checked).strip()
+    return "".join(cleaned).strip(), "".join(checked).strip(), "".join(idents).strip()
 
 
 def sanitize(sql: str, max_rows: int) -> str:
@@ -177,7 +192,7 @@ def sanitize(sql: str, max_rows: int) -> str:
 
     위반 사항이 하나라도 있으면 ``UnsafeSQLError``를 던진다.
     """
-    cleaned, masked = _scan(sql)
+    cleaned, masked, idents = _scan(sql)
     if not cleaned:
         raise UnsafeSQLError("empty query")
 
@@ -202,7 +217,9 @@ def sanitize(sql: str, max_rows: int) -> str:
     if hit:
         raise UnsafeSQLError(f"forbidden keyword(s): {', '.join(sorted(hit))}")
 
-    file_func = _FILE_FUNC.search(checked)
+    # 인용된 식별자를 벗겨낸 사본에서 찾는다. DuckDB는 "read_csv"(...)도 함수로
+    # resolve하므로, 마스킹된 사본에서 찾으면 따옴표 한 쌍으로 가드를 지나갈 수 있다.
+    file_func = _FILE_FUNC.search(idents)
     if file_func:
         raise UnsafeSQLError(
             f"file-access function is not allowed: {file_func.group(1)}"
